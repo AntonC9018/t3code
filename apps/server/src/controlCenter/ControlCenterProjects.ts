@@ -99,7 +99,8 @@ const make = Effect.gen(function* () {
         (cause) => new ControlCenterProjectsError({ reason: "read-failed", path: target, cause }),
       ),
     );
-    if (Option.isNone(contents)) return { version: 1 as const };
+    // An empty file is what `touch` or a truncating tool leaves behind; nothing is decided yet.
+    if (Option.isNone(contents) || contents.value.trim() === "") return { version: 1 as const };
     return yield* decodeProjectsDocument(contents.value).pipe(
       Effect.mapError(
         (issue) =>
@@ -125,18 +126,16 @@ const make = Effect.gen(function* () {
     if (!path.isAbsolute(workspaceRoot)) return yield* unknownProject;
     const resolved = path.resolve(workspaceRoot);
     if (isFilesystemRoot(resolved, path)) return yield* unknownProject;
-    const project = yield* projectStore
-      .findActiveByWorkspaceRoot(resolved)
-      .pipe(
-        Effect.mapError(
-          (cause) =>
-            new ControlCenterProjectsError({
-              reason: "project-lookup-failed",
-              path: resolved,
-              cause,
-            }),
-        ),
-      );
+    const project = yield* projectStore.findActiveByWorkspaceRoot(resolved).pipe(
+      Effect.mapError(
+        (cause) =>
+          new ControlCenterProjectsError({
+            reason: "project-lookup-failed",
+            path: resolved,
+            cause,
+          }),
+      ),
+    );
     if (Option.isNone(project)) return yield* unknownProject;
     return resolved;
   });

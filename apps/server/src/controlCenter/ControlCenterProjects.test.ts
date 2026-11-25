@@ -78,13 +78,15 @@ const readJson = (filePath: string) =>
     Effect.map((contents) => JSON.parse(contents) as unknown),
   );
 
-const writeJson = (filePath: string, value: unknown) =>
+const writeText = (filePath: string, contents: string) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     yield* fileSystem.makeDirectory(path.dirname(filePath), { recursive: true });
-    yield* fileSystem.writeFileString(filePath, JSON.stringify(value));
+    yield* fileSystem.writeFileString(filePath, contents);
   });
+
+const writeJson = (filePath: string, value: unknown) => writeText(filePath, JSON.stringify(value));
 
 it.layer(NodeServices.layer)("ControlCenterProjects", (it) => {
   it.effect("is off without a configured file and refuses writes", () =>
@@ -136,6 +138,62 @@ it.layer(NodeServices.layer)("ControlCenterProjects", (it) => {
       const filePath = yield* tempProjectsFile;
       const snapshot = yield* withProjectsFile(filePath, (service) => service.getProjects);
       assert.deepEqual(snapshot, { enabled: true, projects: {} });
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("reads an empty file as every project undecided and writes over it", () =>
+    Effect.gen(function* () {
+      const filePath = yield* tempProjectsFile;
+      yield* writeText(filePath, "\n");
+      const snapshot = yield* withProjectsFile(filePath, (service) =>
+        Effect.andThen(service.getProjects, (before) =>
+          Effect.as(service.setProjectSync({ workspaceRoot: "/work/app", sync: "synced" }), before),
+        ),
+      );
+      assert.deepEqual(snapshot, { enabled: true, projects: {} });
+      assert.deepEqual(yield* readJson(filePath), {
+        version: 1,
+        projects: { "/work/app": "synced" },
+      });
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("loses neither of two concurrent choices", () =>
+    Effect.gen(function* () {
+      const filePath = yield* tempProjectsFile;
+      yield* withProjectsFile(filePath, (service) =>
+        Effect.all(
+          [
+            service.setProjectSync({ workspaceRoot: "/work/a", sync: "synced" }),
+            service.setProjectSync({ workspaceRoot: "/work/b", sync: "local-only" }),
+          ],
+          { concurrency: 2 },
+        ),
+      );
+      assert.deepEqual(yield* readJson(filePath), {
+        version: 1,
+        projects: { "/work/a": "synced", "/work/b": "local-only" },
+      });
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("reports a malformed file on read and leaves it untouched on write", () =>
+    Effect.gen(function* () {
+      const filePath = yield* tempProjectsFile;
+      yield* writeText(filePath, "{ not json");
+      const [readError, writeError] = yield* withProjectsFile(filePath, (service) =>
+        Effect.all([
+          Effect.flip(service.getProjects),
+          Effect.flip(service.setProjectSync({ workspaceRoot: "/work/app", sync: "synced" })),
+        ]),
+      );
+      assert.equal(readError.reason, "invalid-file");
+      assert.equal(readError.path, filePath);
+      assert.equal(writeError.reason, "invalid-file");
+      const contents = yield* Effect.flatMap(FileSystem.FileSystem, (fs) =>
+        fs.readFileString(filePath),
+      );
+      assert.equal(contents, "{ not json");
     }).pipe(Effect.scoped),
   );
 
