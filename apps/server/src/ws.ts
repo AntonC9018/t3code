@@ -3778,7 +3778,9 @@ export const layer = Layer.unwrap(
     const issues = yield* IssueService.IssueService;
     const threadIssues = yield* ThreadIssueService.ThreadIssueService;
     const issueTrackers = yield* IssueTrackerConnections.IssueTrackerConnections;
-    const controlCenterProjects = yield* ControlCenterProjects.ControlCenterProjects;
+    const controlCenterProjects = yield* Effect.serviceOption(
+      ControlCenterProjects.ControlCenterProjects,
+    );
     const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
     const peerLinks = yield* PeerLinks.PeerLinks;
     const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
@@ -3881,9 +3883,17 @@ export const layer = Layer.unwrap(
               Layer.provide(
                 Layer.succeed(IssueTrackerConnections.IssueTrackerConnections, issueTrackers),
               ),
-              Layer.provide(
-                Layer.succeed(ControlCenterProjects.ControlCenterProjects, controlCenterProjects),
-              ),
+              (layer) =>
+                Option.isSome(controlCenterProjects)
+                  ? layer.pipe(
+                      Layer.provide(
+                        Layer.succeed(
+                          ControlCenterProjects.ControlCenterProjects,
+                          controlCenterProjects.value,
+                        ),
+                      ),
+                    )
+                  : layer,
               Layer.provide(OtlpEndpointCheck.layer),
               Layer.provide(
                 Layer.succeed(

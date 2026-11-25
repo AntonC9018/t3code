@@ -1,7 +1,9 @@
 import {
+  AuthOrchestrationReadScope,
   AuthSettingsWriteScope,
   CONTROL_CENTER_WS_METHODS,
   ProjectId,
+  WsRpcGroup,
   clientRpcRequiredScopes,
   mcpClientScopes,
 } from "@t3tools/contracts";
@@ -13,7 +15,9 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as RpcTest from "effect/rpc/RpcTest";
 
+import * as RpcAuthorization from "../auth/RpcAuthorization.ts";
 import { requiredScopeForRpcMethod } from "../auth/RpcAuthorization.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ControlCenterProjects from "./ControlCenterProjects.ts";
@@ -312,6 +316,127 @@ it.layer(NodeServices.layer)("ControlCenterProjects", (it) => {
       );
       assert.equal(error.reason, "disabled");
     }),
+  );
+
+  it.effect("rejects non-record projects fields and reports read-failed on a directory", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-control-center-" });
+      const arrayFile = path.join(directory, "array.json");
+      const nullFile = path.join(directory, "null.json");
+      yield* writeJson(arrayFile, { version: 1, projects: [] });
+      yield* writeJson(nullFile, { version: 1, projects: null });
+      const arrayError = yield* withProjectsFile(arrayFile, (service) =>
+        Effect.flip(service.getProjects),
+      );
+      const nullError = yield* withProjectsFile(nullFile, (service) =>
+        Effect.flip(service.getProjects),
+      );
+      const dirError = yield* withProjectsFile(directory, (service) =>
+        Effect.flip(service.getProjects),
+      );
+      assert.equal(arrayError.reason, "invalid-file");
+      assert.equal(nullError.reason, "invalid-file");
+      assert.equal(dirError.reason, "read-failed");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("preserves a symlink at the configured projects file path", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-control-center-" });
+      const target = path.join(directory, "target.json");
+      const link = path.join(directory, "projects.json");
+      yield* writeJson(target, { version: 1, projects: {} });
+      yield* fileSystem.symlink(target, link);
+      yield* withProjectsFile(link, (service) =>
+        service.setProjectSync({ workspaceRoot: "/work/app", sync: "synced" }),
+      );
+      assert.equal(yield* fileSystem.readLink(link), target);
+      assert.deepEqual(yield* readJson(target), {
+        version: 1,
+        projects: { "/work/app": "synced" },
+      });
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("maps project-store failures to project-lookup-failed", () =>
+    Effect.gen(function* () {
+      const filePath = yield* tempProjectsFile;
+      const failingLayer = ControlCenterProjects.layer.pipe(
+        Layer.provide(
+          Layer.mock(ProjectStore.ProjectStoreV2)({
+            findActiveByWorkspaceRoot: () => Effect.fail(new Error("db locked") as never),
+          }),
+        ),
+      );
+      const error = yield* Effect.gen(function* () {
+        const service = yield* ControlCenterProjects.ControlCenterProjects;
+        return yield* Effect.flip(
+          service.setProjectSync({ workspaceRoot: "/work/app", sync: "synced" }),
+        );
+      }).pipe(
+        Effect.provide(failingLayer),
+        Effect.provideService(HostProcess.Environment, {
+          [ControlCenterProjects.PROJECTS_FILE_ENV]: filePath,
+        }),
+      );
+      assert.equal(error.reason, "project-lookup-failed");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("enforces orchestration:read and settings:write through RpcAuthorization", () =>
+    Effect.gen(function* () {
+      const tested = [
+        CONTROL_CENTER_WS_METHODS.getProjects,
+        CONTROL_CENTER_WS_METHODS.setProjectSync,
+      ] as const;
+      const group = WsRpcGroup.omit(
+        ...[...WsRpcGroup.requests.keys()].filter(
+          (
+            tag,
+          ): tag is Exclude<
+            keyof typeof RpcAuthorization.RPC_REQUIRED_SCOPES,
+            (typeof tested)[number]
+          > => !(tested as ReadonlyArray<string>).includes(tag),
+        ),
+      );
+      const handlers = Layer.mergeAll(
+        group.toLayerHandler(CONTROL_CENTER_WS_METHODS.getProjects, () =>
+          Effect.succeed({ enabled: true, projects: {} }),
+        ),
+        group.toLayerHandler(CONTROL_CENTER_WS_METHODS.setProjectSync, () => Effect.void),
+      );
+      const clientWith = (scopes: Parameters<typeof RpcAuthorization.layer>[0]) =>
+        RpcTest.makeClient(group).pipe(
+          Effect.provide(Layer.merge(handlers, RpcAuthorization.layer(scopes))),
+        );
+
+      const noScopes = yield* clientWith([]);
+      const readDenied = yield* Effect.flip(noScopes[CONTROL_CENTER_WS_METHODS.getProjects]({}));
+      assert.equal(readDenied._tag, "EnvironmentAuthorizationError");
+
+      const readOnly = yield* clientWith([AuthOrchestrationReadScope]);
+      assert.deepEqual(yield* readOnly[CONTROL_CENTER_WS_METHODS.getProjects]({}), {
+        enabled: true,
+        projects: {},
+      });
+      const writeDenied = yield* Effect.flip(
+        readOnly[CONTROL_CENTER_WS_METHODS.setProjectSync]({
+          workspaceRoot: "/work/app",
+          sync: "synced",
+        }),
+      );
+      assert.equal(writeDenied._tag, "EnvironmentAuthorizationError");
+
+      const writer = yield* clientWith([AuthOrchestrationReadScope, AuthSettingsWriteScope]);
+      yield* writer[CONTROL_CENTER_WS_METHODS.setProjectSync]({
+        workspaceRoot: "/work/app",
+        sync: "synced",
+      });
+    }).pipe(Effect.scoped),
   );
 });
 
