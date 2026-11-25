@@ -14,10 +14,15 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
-/** Set on hosts whose backup tooling reads per-project sync choices; unset turns the feature off. */
+/**
+ * Set on hosts whose backup tooling reads per-project sync choices; unset or relative turns the
+ * feature off. The server reads its own environment, so for the desktop app the variable belongs in
+ * the graphical session or the desktop launcher's environment, not only in a shell profile.
+ */
 export const PROJECTS_FILE_ENV = "T3CODE_CONTROL_CENTER_PROJECTS_FILE";
 
 /**
@@ -63,9 +68,21 @@ const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const platform = yield* HostProcess.Platform;
-  const configured = (yield* HostProcess.Environment)[PROJECTS_FILE_ENV]?.trim();
-  const filePath = configured ? path.resolve(configured) : undefined;
   const writeSemaphore = yield* Semaphore.make(1);
+  const warnedRelativePath = yield* Ref.make<string | undefined>(undefined);
+
+  // Read per call rather than at layer build, so the environment the server runs in decides.
+  const configuredFile = Effect.gen(function* () {
+    const configured = (yield* HostProcess.Environment)[PROJECTS_FILE_ENV]?.trim();
+    if (!configured) return undefined;
+    if (path.isAbsolute(configured)) return path.normalize(configured);
+    if ((yield* Ref.getAndSet(warnedRelativePath, configured)) !== configured) {
+      yield* Effect.logWarning(
+        `${PROJECTS_FILE_ENV} must be an absolute path; control center sync stays off.`,
+      ).pipe(Effect.annotateLogs({ configured }));
+    }
+    return undefined;
+  });
 
   const readDocument = Effect.fn("ControlCenterProjects.readDocument")(function* (target: string) {
     const contents = yield* fileSystem.readFileString(target).pipe(
@@ -88,6 +105,7 @@ const make = Effect.gen(function* () {
   });
 
   const getProjects = Effect.gen(function* () {
+    const filePath = yield* configuredFile;
     if (filePath === undefined) return DISABLED_PROJECTS;
     return { enabled: true, projects: decidedProjects(yield* readDocument(filePath)) };
   }).pipe(Effect.withSpan("ControlCenterProjects.getProjects"));
@@ -96,6 +114,7 @@ const make = Effect.gen(function* () {
   const setProjectSync = Effect.fn("ControlCenterProjects.setProjectSync")(function* (
     input: ControlCenterSetProjectSyncInput,
   ) {
+    const filePath = yield* configuredFile;
     if (filePath === undefined) return yield* disabledProjectsError;
     if (!path.isAbsolute(input.workspaceRoot)) {
       return yield* new ControlCenterProjectsError({

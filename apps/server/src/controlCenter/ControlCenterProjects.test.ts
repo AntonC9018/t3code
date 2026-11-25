@@ -62,6 +62,38 @@ it.layer(NodeServices.layer)("ControlCenterProjects", (it) => {
     ),
   );
 
+  it.effect("stays off for a relative path in the variable", () =>
+    withProjectsFile("control-center/projects.json", (service) =>
+      Effect.gen(function* () {
+        assert.deepEqual(yield* service.getProjects, { enabled: false, projects: {} });
+        const error = yield* Effect.flip(
+          service.setProjectSync({ workspaceRoot: "/work/app", sync: "synced" }),
+        );
+        assert.equal(error.reason, "disabled");
+      }),
+    ),
+  );
+
+  it.effect("reads the variable on each call, not once at startup", () =>
+    Effect.gen(function* () {
+      const filePath = yield* tempProjectsFile;
+      const environment: Record<string, string> = {};
+      const snapshots = yield* Effect.gen(function* () {
+        const service = yield* ControlCenterProjects.ControlCenterProjects;
+        const before = yield* service.getProjects;
+        environment[ControlCenterProjects.PROJECTS_FILE_ENV] = filePath;
+        return [before, yield* service.getProjects];
+      }).pipe(
+        Effect.provide(ControlCenterProjects.layer),
+        Effect.provideService(HostProcess.Environment, environment),
+      );
+      assert.deepEqual(snapshots, [
+        { enabled: false, projects: {} },
+        { enabled: true, projects: {} },
+      ]);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("reads a missing file as every project undecided", () =>
     Effect.gen(function* () {
       const filePath = yield* tempProjectsFile;

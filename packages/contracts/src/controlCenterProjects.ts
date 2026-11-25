@@ -9,7 +9,7 @@ export const ControlCenterProjectSync = Schema.Literals(["synced", "local-only"]
 export type ControlCenterProjectSync = typeof ControlCenterProjectSync.Type;
 
 export const ControlCenterProjects = Schema.Struct({
-  /** False when this server has no projects file configured; clients then hide the choice. */
+  /** False without an absolute projects file path on the server; clients then hide the choice. */
   enabled: Schema.Boolean,
   /** Decisions keyed by workspace root. A root that is missing is undecided. */
   projects: Schema.Record(Schema.String, ControlCenterProjectSync),
@@ -45,7 +45,7 @@ export class ControlCenterProjectsError extends Schema.TaggedError<ControlCenter
     const file = this.path === undefined ? "the control center projects file" : this.path;
     switch (this.reason) {
       case "disabled":
-        return "Control center sync is off: T3CODE_CONTROL_CENTER_PROJECTS_FILE is not set on this server.";
+        return "Control center sync is off: T3CODE_CONTROL_CENTER_PROJECTS_FILE is not set to an absolute path on this server.";
       case "invalid-file":
         return `Control center projects: ${file} is not a version 1 projects file; it was left untouched.`;
       case "invalid-workspace-root":
