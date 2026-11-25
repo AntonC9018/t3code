@@ -1,0 +1,178 @@
+import {
+  AuthSettingsWriteScope,
+  CONTROL_CENTER_WS_METHODS,
+  clientRpcRequiredScopes,
+  mcpClientScopes,
+} from "@t3tools/contracts";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, it } from "@effect/vitest";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+
+import { requiredScopeForRpcMethod } from "../auth/RpcAuthorization.ts";
+import * as ControlCenterProjects from "./ControlCenterProjects.ts";
+
+const withProjectsFile = <A, E, R>(
+  filePath: string | undefined,
+  use: (service: ControlCenterProjects.ControlCenterProjects["Service"]) => Effect.Effect<A, E, R>,
+) =>
+  Effect.gen(function* () {
+    return yield* use(yield* ControlCenterProjects.ControlCenterProjects);
+  }).pipe(
+    Effect.provide(ControlCenterProjects.layer),
+    Effect.provideService(
+      HostProcess.Environment,
+      filePath === undefined ? {} : { [ControlCenterProjects.PROJECTS_FILE_ENV]: filePath },
+    ),
+  );
+
+const tempProjectsFile = Effect.gen(function* () {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-control-center-" });
+  return path.join(directory, "control-center", "projects.json");
+});
+
+const readJson = (filePath: string) =>
+  Effect.flatMap(FileSystem.FileSystem, (fileSystem) => fileSystem.readFileString(filePath)).pipe(
+    Effect.map((contents) => JSON.parse(contents) as unknown),
+  );
+
+const writeJson = (filePath: string, value: unknown) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    yield* fileSystem.makeDirectory(path.dirname(filePath), { recursive: true });
+    yield* fileSystem.writeFileString(filePath, JSON.stringify(value));
+  });
+
+it.layer(NodeServices.layer)("ControlCenterProjects", (it) => {
+  it.effect("is off without a configured file and refuses writes", () =>
+    withProjectsFile(undefined, (service) =>
+      Effect.gen(function* () {
+        assert.deepEqual(yield* service.getProjects, { enabled: false, projects: {} });
+        const error = yield* Effect.flip(
+          service.setProjectSync({ workspaceRoot: "/work/app", sync: "synced" }),
+        );
+        assert.equal(error.reason, "disabled");
+      }),
+    ),
+  );
+
+  it.effect("reads a missing file as every project undecided", () =>
+    Effect.gen(function* () {
+      const filePath = yield* tempProjectsFile;
+      const snapshot = yield* withProjectsFile(filePath, (service) => service.getProjects);
+      assert.deepEqual(snapshot, { enabled: true, projects: {} });
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("creates the file and its directory in the shared format", () =>
+    Effect.gen(function* () {
+      const filePath = yield* tempProjectsFile;
+      yield* withProjectsFile(filePath, (service) =>
+        service.setProjectSync({ workspaceRoot: "/work/app", sync: "synced" }),
+      );
+      assert.deepEqual(yield* readJson(filePath), {
+        version: 1,
+        projects: { "/work/app": "synced" },
+      });
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("keeps unknown keys and other projects' entries", () =>
+    Effect.gen(function* () {
+      const filePath = yield* tempProjectsFile;
+      yield* writeJson(filePath, {
+        version: 1,
+        updatedBy: "backup-tool",
+        projects: { "/work/other": "local-only", "/work/odd": "archived", "/work/app": "synced" },
+      });
+      const snapshot = yield* withProjectsFile(filePath, (service) =>
+        Effect.andThen(
+          service.setProjectSync({ workspaceRoot: "/work/app", sync: "local-only" }),
+          service.getProjects,
+        ),
+      );
+      assert.deepEqual(snapshot.projects, {
+        "/work/other": "local-only",
+        "/work/app": "local-only",
+      });
+      assert.deepEqual(yield* readJson(filePath), {
+        version: 1,
+        updatedBy: "backup-tool",
+        projects: {
+          "/work/other": "local-only",
+          "/work/odd": "archived",
+          "/work/app": "local-only",
+        },
+      });
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("re-reads the file before each write so outside edits survive", () =>
+    Effect.gen(function* () {
+      const filePath = yield* tempProjectsFile;
+      yield* withProjectsFile(filePath, (service) =>
+        Effect.gen(function* () {
+          yield* service.setProjectSync({ workspaceRoot: "/work/a", sync: "synced" });
+          yield* writeJson(filePath, {
+            version: 1,
+            projects: { "/work/a": "synced", "/work/external": "local-only" },
+          });
+          yield* service.setProjectSync({ workspaceRoot: "/work/b", sync: "local-only" });
+        }),
+      );
+      assert.deepEqual(yield* readJson(filePath), {
+        version: 1,
+        projects: { "/work/a": "synced", "/work/external": "local-only", "/work/b": "local-only" },
+      });
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("leaves a file it cannot read as version 1 untouched", () =>
+    Effect.gen(function* () {
+      const filePath = yield* tempProjectsFile;
+      yield* writeJson(filePath, { version: 2, projects: {} });
+      const error = yield* withProjectsFile(filePath, (service) =>
+        Effect.flip(service.setProjectSync({ workspaceRoot: "/work/app", sync: "synced" })),
+      );
+      assert.equal(error.reason, "invalid-file");
+      assert.deepEqual(yield* readJson(filePath), { version: 2, projects: {} });
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("refuses a relative workspace root", () =>
+    Effect.gen(function* () {
+      const filePath = yield* tempProjectsFile;
+      const error = yield* withProjectsFile(filePath, (service) =>
+        Effect.flip(service.setProjectSync({ workspaceRoot: "work/app", sync: "synced" })),
+      );
+      assert.equal(error.reason, "invalid-workspace-root");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("answers as off on a connection built without the service", () =>
+    Effect.gen(function* () {
+      const handlers = ControlCenterProjects.rpcHandlers(Option.none());
+      assert.deepEqual(yield* handlers["controlCenter.getProjects"](), {
+        enabled: false,
+        projects: {},
+      });
+      const error = yield* Effect.flip(
+        handlers["controlCenter.setProjectSync"]({ workspaceRoot: "/work/app", sync: "synced" }),
+      );
+      assert.equal(error.reason, "disabled");
+    }),
+  );
+});
+
+it("takes the settings grant to change a project, beyond what an auto-mode agent holds", () => {
+  const method = CONTROL_CENTER_WS_METHODS.setProjectSync;
+  assert.equal(requiredScopeForRpcMethod(method), AuthSettingsWriteScope);
+  assert.deepEqual(clientRpcRequiredScopes(method, undefined), [AuthSettingsWriteScope]);
+  assert.notInclude(mcpClientScopes("auto"), AuthSettingsWriteScope);
+});

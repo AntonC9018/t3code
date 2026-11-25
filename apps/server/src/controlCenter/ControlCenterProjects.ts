@@ -1,0 +1,153 @@
+import {
+  ControlCenterProjectSync,
+  ControlCenterProjectsError,
+  CONTROL_CENTER_WS_METHODS,
+  type ControlCenterProjects as ControlCenterProjectsSnapshot,
+  type ControlCenterSetProjectSyncInput,
+} from "@t3tools/contracts";
+import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { fromJsonStringPretty } from "@t3tools/shared/schemaJson";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
+
+/** Set on hosts whose backup tooling reads per-project sync choices; unset turns the feature off. */
+export const PROJECTS_FILE_ENV = "T3CODE_CONTROL_CENTER_PROJECTS_FILE";
+
+/**
+ * The file is shared with tools outside T3: keys this module does not know, and project values it
+ * does not understand, are decoded as they are and written back untouched.
+ */
+const ProjectsDocument = Schema.StructWithRest(
+  Schema.Struct({
+    version: Schema.Literal(1),
+    projects: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
+  }),
+  [Schema.Record(Schema.String, Schema.Unknown)],
+);
+type ProjectsDocument = typeof ProjectsDocument.Type;
+const decodeProjectsDocument = Schema.decodeEffect(Schema.fromJsonString(ProjectsDocument));
+const encodeProjectsDocument = Schema.encodeEffect(fromJsonStringPretty(ProjectsDocument));
+const isProjectSync = Schema.is(ControlCenterProjectSync);
+
+function decidedProjects(
+  document: ProjectsDocument,
+): Readonly<Record<string, ControlCenterProjectSync>> {
+  return Object.fromEntries(
+    Object.entries(document.projects ?? {}).filter(
+      (entry): entry is [string, ControlCenterProjectSync] => isProjectSync(entry[1]),
+    ),
+  );
+}
+
+const DISABLED_PROJECTS: ControlCenterProjectsSnapshot = { enabled: false, projects: {} };
+const disabledProjectsError = new ControlCenterProjectsError({
+  reason: "disabled",
+  detail: `${PROJECTS_FILE_ENV} is not set on this server.`,
+});
+
+export class ControlCenterProjects extends Context.Service<
+  ControlCenterProjects,
+  {
+    readonly getProjects: Effect.Effect<ControlCenterProjectsSnapshot, ControlCenterProjectsError>;
+    readonly setProjectSync: (
+      input: ControlCenterSetProjectSyncInput,
+    ) => Effect.Effect<void, ControlCenterProjectsError>;
+  }
+>()("t3/controlCenter/ControlCenterProjects") {}
+
+const make = Effect.gen(function* () {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const platform = yield* HostProcess.Platform;
+  const configured = (yield* HostProcess.Environment)[PROJECTS_FILE_ENV]?.trim();
+  const filePath = configured ? path.resolve(configured) : undefined;
+  const writeSemaphore = yield* Semaphore.make(1);
+
+  const ioError = (action: string) => (cause: unknown) =>
+    new ControlCenterProjectsError({
+      reason: "io",
+      detail: `failed to ${action} ${filePath} (${String(cause)}).`,
+    });
+
+  const readDocument = Effect.fn("ControlCenterProjects.readDocument")(function* (target: string) {
+    const contents = yield* fileSystem.readFileString(target).pipe(
+      Effect.asSome,
+      Effect.catchIf(
+        (error) => error.reason._tag === "NotFound",
+        () => Effect.succeedNone,
+      ),
+      Effect.mapError(ioError("read")),
+    );
+    if (Option.isNone(contents)) return { version: 1 as const };
+    return yield* decodeProjectsDocument(contents.value).pipe(
+      Effect.mapError(
+        (issue) =>
+          new ControlCenterProjectsError({
+            reason: "invalid-file",
+            detail: `${target} is not a version 1 projects file; leaving it untouched (${issue.message}).`,
+          }),
+      ),
+    );
+  });
+
+  const getProjects = Effect.gen(function* () {
+    if (filePath === undefined) return DISABLED_PROJECTS;
+    return { enabled: true, projects: decidedProjects(yield* readDocument(filePath)) };
+  }).pipe(Effect.withSpan("ControlCenterProjects.getProjects"));
+
+  // Re-read under the lock so a write keeps whatever other tools saved since the last read.
+  const setProjectSync = Effect.fn("ControlCenterProjects.setProjectSync")(function* (
+    input: ControlCenterSetProjectSyncInput,
+  ) {
+    if (filePath === undefined) return yield* disabledProjectsError;
+    if (!path.isAbsolute(input.workspaceRoot)) {
+      return yield* new ControlCenterProjectsError({
+        reason: "invalid-workspace-root",
+        detail: `workspace root is not absolute: ${input.workspaceRoot}`,
+      });
+    }
+    yield* writeSemaphore.withPermits(1)(
+      Effect.gen(function* () {
+        const document = yield* readDocument(filePath);
+        const contents = yield* encodeProjectsDocument({
+          ...document,
+          projects: { ...document.projects, [input.workspaceRoot]: input.sync },
+        }).pipe(Effect.mapError(ioError("encode")));
+        yield* writeFileStringAtomically({ filePath, contents: `${contents}\n` }).pipe(
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
+          Effect.provideService(Path.Path, path),
+          Effect.provideService(HostProcess.Platform, platform),
+          Effect.mapError(ioError("write")),
+        );
+      }),
+    );
+  });
+
+  return ControlCenterProjects.of({ getProjects, setProjectSync });
+});
+
+export const layer = Layer.effect(ControlCenterProjects, make);
+
+/**
+ * WebSocket handlers, spread into the server's RPC handler table. A connection built without the
+ * service, as in tests and embedders, answers as a server with the feature off.
+ */
+export const rpcHandlers = (service: Option.Option<ControlCenterProjects["Service"]>) => ({
+  [CONTROL_CENTER_WS_METHODS.getProjects]: () =>
+    Option.match(service, {
+      onNone: () => Effect.succeed(DISABLED_PROJECTS),
+      onSome: (projects) => projects.getProjects,
+    }),
+  [CONTROL_CENTER_WS_METHODS.setProjectSync]: (input: ControlCenterSetProjectSyncInput) =>
+    Option.match(service, {
+      onNone: () => Effect.fail(disabledProjectsError),
+      onSome: (projects) => projects.setProjectSync(input),
+    }),
+});
