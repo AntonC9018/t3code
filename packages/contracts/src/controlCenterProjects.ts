@@ -22,15 +22,41 @@ export const ControlCenterSetProjectSyncInput = Schema.Struct({
 });
 export type ControlCenterSetProjectSyncInput = typeof ControlCenterSetProjectSyncInput.Type;
 
+export const ControlCenterProjectsErrorReason = Schema.Literals([
+  "disabled",
+  "invalid-file",
+  "invalid-workspace-root",
+  "read-failed",
+  "encode-failed",
+  "write-failed",
+]);
+export type ControlCenterProjectsErrorReason = typeof ControlCenterProjectsErrorReason.Type;
+
 export class ControlCenterProjectsError extends Schema.TaggedError<ControlCenterProjectsError>()(
   "ControlCenterProjectsError",
   {
-    reason: Schema.Literals(["disabled", "invalid-file", "invalid-workspace-root", "io"]),
-    detail: Schema.String,
+    reason: ControlCenterProjectsErrorReason,
+    /** The projects file, or the workspace root an `invalid-workspace-root` names. */
+    path: Schema.optional(Schema.String),
+    cause: Schema.optional(Schema.Defect()),
   },
 ) {
   override get message(): string {
-    return `Control center projects: ${this.detail}`;
+    const file = this.path === undefined ? "the control center projects file" : this.path;
+    switch (this.reason) {
+      case "disabled":
+        return "Control center sync is off: T3CODE_CONTROL_CENTER_PROJECTS_FILE is not set on this server.";
+      case "invalid-file":
+        return `Control center projects: ${file} is not a version 1 projects file; it was left untouched.`;
+      case "invalid-workspace-root":
+        return `Control center projects: ${this.path ?? "the workspace root"} is not an absolute path.`;
+      case "read-failed":
+        return `Control center projects: failed to read ${file}.`;
+      case "encode-failed":
+        return `Control center projects: failed to encode the projects for ${file}.`;
+      case "write-failed":
+        return `Control center projects: failed to write ${file}.`;
+    }
   }
 }
 

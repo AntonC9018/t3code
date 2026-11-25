@@ -47,10 +47,7 @@ function decidedProjects(
 }
 
 const DISABLED_PROJECTS: ControlCenterProjectsSnapshot = { enabled: false, projects: {} };
-const disabledProjectsError = new ControlCenterProjectsError({
-  reason: "disabled",
-  detail: `${PROJECTS_FILE_ENV} is not set on this server.`,
-});
+const disabledProjectsError = new ControlCenterProjectsError({ reason: "disabled" });
 
 export class ControlCenterProjects extends Context.Service<
   ControlCenterProjects,
@@ -70,12 +67,6 @@ const make = Effect.gen(function* () {
   const filePath = configured ? path.resolve(configured) : undefined;
   const writeSemaphore = yield* Semaphore.make(1);
 
-  const ioError = (action: string) => (cause: unknown) =>
-    new ControlCenterProjectsError({
-      reason: "io",
-      detail: `failed to ${action} ${filePath} (${String(cause)}).`,
-    });
-
   const readDocument = Effect.fn("ControlCenterProjects.readDocument")(function* (target: string) {
     const contents = yield* fileSystem.readFileString(target).pipe(
       Effect.asSome,
@@ -83,16 +74,15 @@ const make = Effect.gen(function* () {
         (error) => error.reason._tag === "NotFound",
         () => Effect.succeedNone,
       ),
-      Effect.mapError(ioError("read")),
+      Effect.mapError(
+        (cause) => new ControlCenterProjectsError({ reason: "read-failed", path: target, cause }),
+      ),
     );
     if (Option.isNone(contents)) return { version: 1 as const };
     return yield* decodeProjectsDocument(contents.value).pipe(
       Effect.mapError(
         (issue) =>
-          new ControlCenterProjectsError({
-            reason: "invalid-file",
-            detail: `${target} is not a version 1 projects file; leaving it untouched (${issue.message}).`,
-          }),
+          new ControlCenterProjectsError({ reason: "invalid-file", path: target, cause: issue }),
       ),
     );
   });
@@ -110,7 +100,7 @@ const make = Effect.gen(function* () {
     if (!path.isAbsolute(input.workspaceRoot)) {
       return yield* new ControlCenterProjectsError({
         reason: "invalid-workspace-root",
-        detail: `workspace root is not absolute: ${input.workspaceRoot}`,
+        path: input.workspaceRoot,
       });
     }
     yield* writeSemaphore.withPermits(1)(
@@ -119,12 +109,20 @@ const make = Effect.gen(function* () {
         const contents = yield* encodeProjectsDocument({
           ...document,
           projects: { ...document.projects, [input.workspaceRoot]: input.sync },
-        }).pipe(Effect.mapError(ioError("encode")));
+        }).pipe(
+          Effect.mapError(
+            (cause) =>
+              new ControlCenterProjectsError({ reason: "encode-failed", path: filePath, cause }),
+          ),
+        );
         yield* writeFileStringAtomically({ filePath, contents: `${contents}\n` }).pipe(
           Effect.provideService(FileSystem.FileSystem, fileSystem),
           Effect.provideService(Path.Path, path),
           Effect.provideService(HostProcess.Platform, platform),
-          Effect.mapError(ioError("write")),
+          Effect.mapError(
+            (cause) =>
+              new ControlCenterProjectsError({ reason: "write-failed", path: filePath, cause }),
+          ),
         );
       }),
     );
