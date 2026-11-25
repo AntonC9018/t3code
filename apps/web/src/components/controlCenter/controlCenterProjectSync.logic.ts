@@ -36,7 +36,7 @@ export function controlCenterProjectSyncState(
   if (host === undefined) return null;
   if (isControlCenterProjectsError(host)) return "unreadable";
   if (!host.enabled) return null;
-  return host.projects[workspaceRoot] ?? "undecided";
+  return Object.hasOwn(host.projects, workspaceRoot) ? host.projects[workspaceRoot]! : "undecided";
 }
 
 export const CONTROL_CENTER_SYNC_MENU_IDS = {
@@ -133,20 +133,37 @@ function syncMenuItems(
 
 /**
  * How Project settings tells a folder's checkouts apart: by environment, by path, or both, as they
- * differ. A folder of one checkout needs no label.
+ * differ. Colliding environment labels append the environment id so rows stay distinct. A folder
+ * of one checkout needs no label.
  */
 export function controlCenterMemberLabels(
   members: ReadonlyArray<{
+    readonly environmentId?: string;
     readonly environmentLabel: string | null;
     readonly workspaceRoot: string;
   }>,
 ): Array<string | null> {
   if (members.length < 2) return members.map(() => null);
-  const differ = (values: ReadonlyArray<string | null>) => new Set(values).size > 1;
-  const byEnvironment = differ(members.map((member) => member.environmentLabel));
+  const differ = (values: ReadonlyArray<string | null | undefined>) => new Set(values).size > 1;
+  const distinctEnvironments = new Map<string, Set<string>>();
+  for (const member of members) {
+    if (!member.environmentId) continue;
+    const key = member.environmentLabel ?? "";
+    const ids = distinctEnvironments.get(key) ?? new Set<string>();
+    ids.add(member.environmentId);
+    distinctEnvironments.set(key, ids);
+  }
+  const envName = (member: (typeof members)[number]): string | null => {
+    const base = member.environmentLabel;
+    const collides = (distinctEnvironments.get(base ?? "")?.size ?? 0) > 1;
+    if (!collides) return base;
+    return base ? `${base} (${member.environmentId})` : (member.environmentId ?? null);
+  };
+  const envNames = members.map(envName);
+  const byEnvironment = differ(envNames);
   const byRoot = !byEnvironment || differ(members.map((member) => member.workspaceRoot));
-  return members.map((member) => {
-    const environment = byEnvironment ? member.environmentLabel : null;
+  return members.map((member, index) => {
+    const environment = byEnvironment ? envNames[index]! : null;
     const root = byRoot || environment === null ? member.workspaceRoot : null;
     return [environment, root].filter((part) => part !== null).join(" · ");
   });

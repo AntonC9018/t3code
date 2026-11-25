@@ -12,6 +12,8 @@ const projects = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
   tag: CONTROL_CENTER_WS_METHODS.getProjects,
   // Other tools on the host edit the file too; a slow poll picks their choices up.
   refreshIntervalMs: 60_000,
+  // Hosts without a configured projects file do not need periodic polling.
+  isFinal: (snapshot) => !snapshot.enabled,
 });
 
 const projectsOf = (environmentId: EnvironmentId) => projects({ environmentId, input: {} });
@@ -22,6 +24,10 @@ export const controlCenterProjects = {
   setProjectSync: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: "environment-data:control-center:set-project-sync",
     tag: CONTROL_CENTER_WS_METHODS.setProjectSync,
+    concurrency: {
+      mode: "serial",
+      key: ({ environmentId, input }) => `${environmentId}:${input.workspaceRoot}`,
+    },
     onSettled: (target, registry) =>
       Effect.sync(() => registry.refresh(projectsOf(target.environmentId))),
   }),

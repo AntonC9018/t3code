@@ -23,8 +23,16 @@ const unreadable = new ControlCenterProjectsError({
 });
 
 describe("controlCenterHostProjects", () => {
-  it("reports the host's own error as an unreadable file", () => {
+  it("reports the host's own error as an unreadable file even after a previous success", () => {
+    const snapshot: ControlCenterProjects = { enabled: true, projects: {} };
     expect(controlCenterHostProjects(AsyncResult.failure(Cause.fail(unreadable)))).toBe(unreadable);
+    expect(
+      controlCenterHostProjects(
+        AsyncResult.failure(Cause.fail(unreadable), {
+          previousSuccess: Option.some(AsyncResult.success(snapshot)),
+        }),
+      ),
+    ).toBe(unreadable);
   });
 
   it("keeps the last answer through a connection failure", () => {
@@ -155,6 +163,12 @@ describe("controlCenterMemberLabels", () => {
         { environmentLabel: null, workspaceRoot: "/srv/app" },
       ]),
     ).toEqual(["Laptop · /work/app", "/srv/app"]);
+    expect(
+      controlCenterMemberLabels([
+        { environmentId: "env-a", environmentLabel: "Laptop", workspaceRoot: "/work/app" },
+        { environmentId: "env-b", environmentLabel: "Laptop", workspaceRoot: "/work/app" },
+      ]),
+    ).toEqual(["Laptop (env-a)", "Laptop (env-b)"]);
   });
 });
 

@@ -2,6 +2,7 @@ import { createMemoryHistory } from "@tanstack/react-router";
 import {
   AuthSettingsWriteScope,
   CONTROL_CENTER_WS_METHODS,
+  ControlCenterProjectsError,
   ProjectId,
   type ControlCenterProjectSync,
   type ControlCenterSetProjectSyncInput,
@@ -105,6 +106,7 @@ async function renderApp() {
     createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/thread-control-center`] }),
   );
   await router.load();
+  // AppRoot brings its own router.
   return render(<AppRoot router={router} />, { router: false });
 }
 
@@ -144,7 +146,7 @@ it("turns sync on from Project settings, which re-reads the file when it opens",
   using projectsFile = installProjectsFile({ [WORKSPACE_ROOT]: "local-only" });
   await using _app = await renderApp();
 
-  await expect.poll(() => projectsFile.reads(), { timeout: 10_000 }).toBeGreaterThan(0);
+  await expect.poll(() => projectsFile.reads()).toBeGreaterThan(0);
   const readsBeforeOpening = projectsFile.reads();
   await openFolderMenu();
   await userEvent.click(page.getByRole("menuitem", { name: "Project settings" }));
@@ -247,4 +249,45 @@ it("sends a folder of several checkouts to Project settings, one labeled row eac
   await expect
     .element(folder.getByRole("img", { name: "Control center sync undecided" }))
     .not.toBeInTheDocument();
+});
+
+it("shows an unreadable-file warning in the sidebar and Project settings", async () => {
+  const path = "/home/me/.config/control-center/projects.json";
+  using _environment = installFakeEnvironment([thread()]);
+  using _unreadable = answerRpc(CONTROL_CENTER_WS_METHODS.getProjects, () =>
+    Effect.fail(new ControlCenterProjectsError({ reason: "invalid-file", path })),
+  );
+  await using _app = await renderApp();
+
+  await expect
+    .element(page.getByRole("img", { name: "Control center projects file unreadable" }))
+    .toBeVisible();
+  await openFolderMenu();
+  await userEvent.click(
+    page.getByRole("menuitem", { name: "Control center sync…, File unreadable" }),
+  );
+  await expect
+    .element(page.getByText(`Its host can't read ${path}. Fix or empty the file to choose here.`))
+    .toBeVisible();
+});
+
+it("shows an error toast when recording a sync choice fails", async () => {
+  const path = "/home/me/.config/control-center/projects.json";
+  using _environment = installFakeEnvironment([thread()]);
+  using _get = answerRpc(CONTROL_CENTER_WS_METHODS.getProjects, () =>
+    Effect.succeed({ enabled: true, projects: {} }),
+  );
+  using _set = answerRpc(CONTROL_CENTER_WS_METHODS.setProjectSync, () =>
+    Effect.fail(new ControlCenterProjectsError({ reason: "write-failed", path })),
+  );
+  await using _app = await renderApp();
+
+  await expect.element(undecidedMark()).toBeVisible();
+  await openFolderMenu();
+  await userEvent.click(
+    page.getByRole("menuitemradio", { name: "Synced to control center, Undecided" }),
+  );
+  await expect
+    .element(page.getByText(`Control center projects: failed to write ${path}.`))
+    .toBeVisible();
 });

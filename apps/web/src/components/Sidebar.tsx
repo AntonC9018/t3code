@@ -1291,6 +1291,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     ) => {
       const api = readLocalApi();
       if (!api) return;
+      const syncMenu = controlCenterSyncMenu.prepare(group);
       void (async () => {
         const clicked = await settlePromise(() =>
           api.contextMenu.show(
@@ -1305,14 +1306,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   ]
                 : []),
               { id: "project-settings", label: gt("Project settings"), icon: "settings" },
-              ...controlCenterSyncMenu.items(group),
+              ...syncMenu.items,
             ],
             position,
             source,
           ),
         );
         if (clicked._tag === "Failure") return;
-        if (controlCenterSyncMenu.select(group, clicked.value)) return;
+        if (syncMenu.select(clicked.value)) return;
         switch (clicked.value) {
           case "new-thread":
             startThreadInProjectFolder(group);
