@@ -1282,7 +1282,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const target = entry?.targetProject ?? group;
     void handleNewThread(scopeProjectRef(target.environmentId, target.id));
   });
-  const controlCenterSyncMenu = useControlCenterProjectSyncMenu();
+  const controlCenterSyncMenu = useControlCenterProjectSyncMenu(openProjectSettings);
   const handleProjectFolderContextMenu = useStableCallback(
     (
       group: SidebarProjectSnapshot,

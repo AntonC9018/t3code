@@ -1,13 +1,44 @@
+import { ControlCenterProjectsError, type ControlCenterProjects } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
+import * as Option from "effect/Option";
+import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  CONTROL_CENTER_SETTINGS_MENU_ID,
   CONTROL_CENTER_SYNC_MENU_IDS,
+  controlCenterHostProjects,
   controlCenterProjectSyncState,
   controlCenterSyncMenuItems,
   controlCenterSyncSelection,
 } from "./controlCenterProjectSync.logic";
 
+const unreadable = new ControlCenterProjectsError({
+  reason: "invalid-file",
+  path: "/home/me/.config/control-center/projects.json",
+});
+
+describe("controlCenterHostProjects", () => {
+  it("reports the host's own error as an unreadable file", () => {
+    expect(controlCenterHostProjects(AsyncResult.failure(Cause.fail(unreadable)))).toBe(unreadable);
+  });
+
+  it("keeps the last answer through a connection failure", () => {
+    const snapshot: ControlCenterProjects = { enabled: true, projects: {} };
+    const result = AsyncResult.failure<ControlCenterProjects, Error>(
+      Cause.fail(new Error("offline")),
+      { previousSuccess: Option.some(AsyncResult.success(snapshot)) },
+    );
+    expect(controlCenterHostProjects(result)).toBe(snapshot);
+    expect(controlCenterHostProjects(AsyncResult.initial())).toBeUndefined();
+  });
+});
+
 describe("controlCenterProjectSyncState", () => {
+  it("is unreadable when the host cannot read its file", () => {
+    expect(controlCenterProjectSyncState(unreadable, "/work/app")).toBe("unreadable");
+  });
+
   it("is null when the server does not take the choice", () => {
     expect(controlCenterProjectSyncState(undefined, "/work/app")).toBeNull();
     expect(controlCenterProjectSyncState({ enabled: false, projects: {} }, "/work/app")).toBeNull();
@@ -46,6 +77,14 @@ describe("controlCenterSyncMenuItems", () => {
     expect(controlCenterSyncSelection(checkbox!.id)).toBe("synced");
     expect(keepLocal).toMatchObject({ label: "Keep local-only" });
     expect(controlCenterSyncSelection(keepLocal!.id)).toBe("local-only");
+  });
+
+  it("sends an unreadable file to Project settings", () => {
+    const items = controlCenterSyncMenuItems("unreadable", true);
+    expect(items).toMatchObject([
+      { id: CONTROL_CENTER_SETTINGS_MENU_ID, detail: "File unreadable" },
+    ]);
+    expect(controlCenterSyncSelection(CONTROL_CENTER_SETTINGS_MENU_ID)).toBe("settings");
   });
 
   it("disables the items for a session that cannot change settings", () => {

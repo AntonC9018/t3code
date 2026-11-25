@@ -1,15 +1,14 @@
 import { useAtomValue } from "@effect/atom-react";
-import type {
-  ControlCenterProjectSync,
-  ControlCenterProjects,
-  EnvironmentId,
+import {
+  isControlCenterProjectsError,
+  type ControlCenterProjectSync,
+  type EnvironmentId,
 } from "@t3tools/contracts";
-import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
 import { T, useGT, useMessages } from "gt-react";
-import { CircleDashedIcon } from "lucide-react";
+import { CircleDashedIcon, TriangleAlertIcon } from "lucide-react";
 import { useEffect, useEffectEvent } from "react";
 
+import { cn } from "../../lib/utils";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { controlCenterProjects } from "../../state/controlCenterProjects";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -18,6 +17,7 @@ import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
+  controlCenterHostProjects,
   controlCenterProjectSyncState,
   controlCenterSyncMenuItems,
   controlCenterSyncSelection,
@@ -28,13 +28,12 @@ interface ProjectLocation {
   readonly workspaceRoot: string;
 }
 
-const snapshotOf = (result: AsyncResult.AsyncResult<ControlCenterProjects, unknown>) =>
-  Option.getOrUndefined(AsyncResult.value(result));
-
-function useSyncState(project: ProjectLocation) {
-  const result = useAtomValue(controlCenterProjects.projectsOf(project.environmentId));
-  return controlCenterProjectSyncState(snapshotOf(result), project.workspaceRoot);
+function useHostProjects(environmentId: EnvironmentId) {
+  return controlCenterHostProjects(useAtomValue(controlCenterProjects.projectsOf(environmentId)));
 }
+
+const readHostProjects = (environmentId: EnvironmentId) =>
+  controlCenterHostProjects(appAtomRegistry.get(controlCenterProjects.projectsOf(environmentId)));
 
 const canEdit = (environmentId: EnvironmentId) =>
   appAtomRegistry.get(controlCenterProjects.setProjectSync.permissionAtom(environmentId));
@@ -48,36 +47,46 @@ function useRecordSync() {
     });
 }
 
-/** The project context menu's control-center items, and what a click on one records. */
-export function useControlCenterProjectSyncMenu() {
+/** The project context menu's control-center items, and what a click on one does. */
+export function useControlCenterProjectSyncMenu<Project extends ProjectLocation>(
+  openProjectSettings: (project: Project) => void,
+) {
   const resolve = useMessages();
   const record = useRecordSync();
   return {
-    items: (project: ProjectLocation) =>
+    items: (project: Project) =>
       controlCenterSyncMenuItems(
         controlCenterProjectSyncState(
-          snapshotOf(appAtomRegistry.get(controlCenterProjects.projectsOf(project.environmentId))),
+          readHostProjects(project.environmentId),
           project.workspaceRoot,
         ),
         canEdit(project.environmentId),
         resolve,
       ),
-    /** Records the choice a clicked item makes; false when the item is not one of these. */
-    select: (project: ProjectLocation, itemId: string | null) => {
-      const sync = controlCenterSyncSelection(itemId);
-      if (sync === undefined) return false;
-      record(project, sync);
+    /** Acts on a clicked item of these; false when the item is not one of them. */
+    select: (project: Project, itemId: string | null) => {
+      const selection = controlCenterSyncSelection(itemId);
+      if (selection === undefined) return false;
+      if (selection === "settings") openProjectSettings(project);
+      else record(project, selection);
       return true;
     },
   };
 }
 
-/** Marks a project whose server takes a control-center choice that nobody has made yet. */
-export function ControlCenterUndecidedMark({ project }: { readonly project: ProjectLocation }) {
+/** Marks a project whose control-center choice nobody has made yet, or cannot be read. */
+export function ControlCenterSyncMark({ project }: { readonly project: ProjectLocation }) {
   const gt = useGT();
-  const state = useSyncState(project);
-  if (state !== "undecided") return null;
-  const label = gt("Control center sync undecided");
+  const state = controlCenterProjectSyncState(
+    useHostProjects(project.environmentId),
+    project.workspaceRoot,
+  );
+  if (state !== "undecided" && state !== "unreadable") return null;
+  const label =
+    state === "unreadable"
+      ? gt("Control center projects file unreadable")
+      : gt("Control center sync undecided");
+  const Icon = state === "unreadable" ? TriangleAlertIcon : CircleDashedIcon;
   return (
     <Tooltip>
       <TooltipTrigger
@@ -85,11 +94,14 @@ export function ControlCenterUndecidedMark({ project }: { readonly project: Proj
           <span
             role="img"
             aria-label={label}
-            className="inline-flex shrink-0 items-center text-sidebar-muted-foreground"
+            className={cn(
+              "inline-flex shrink-0 items-center",
+              state === "unreadable" ? "text-warning" : "text-sidebar-muted-foreground",
+            )}
           />
         }
       >
-        <CircleDashedIcon aria-hidden className="size-3" />
+        <Icon aria-hidden className="size-3" />
       </TooltipTrigger>
       <TooltipPopup side="top">{label}</TooltipPopup>
     </Tooltip>
@@ -98,12 +110,29 @@ export function ControlCenterUndecidedMark({ project }: { readonly project: Proj
 
 function ControlCenterProjectSyncRow({ project }: { readonly project: ProjectLocation }) {
   const gt = useGT();
-  const state = useSyncState(project);
+  const host = useHostProjects(project.environmentId);
+  const state = controlCenterProjectSyncState(host, project.workspaceRoot);
   const editable = useAtomValue(
     controlCenterProjects.setProjectSync.permissionAtom(project.environmentId),
   );
   const record = useRecordSync();
   if (state === null) return null;
+  if (state === "unreadable") {
+    return (
+      <SettingsRow
+        title={gt("Synced to control center")}
+        description={
+          <span className="text-destructive">
+            {isControlCenterProjectsError(host) && host.path !== undefined
+              ? gt("Its host can't read {path}. Fix or empty the file to choose here.", {
+                  path: host.path,
+                })
+              : gt("Its host can't read its control center projects file.")}
+          </span>
+        }
+      />
+    );
+  }
   return (
     <SettingsRow
       title={gt("Synced to control center")}

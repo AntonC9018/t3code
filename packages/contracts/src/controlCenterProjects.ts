@@ -63,6 +63,8 @@ export class ControlCenterProjectsError extends Schema.TaggedError<ControlCenter
   }
 }
 
+export const isControlCenterProjectsError = Schema.is(ControlCenterProjectsError);
+
 export const CONTROL_CENTER_WS_METHODS = {
   getProjects: "controlCenter.getProjects",
   setProjectSync: "controlCenter.setProjectSync",

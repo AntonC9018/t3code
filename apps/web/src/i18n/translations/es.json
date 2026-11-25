@@ -12867,5 +12867,10 @@
   "8051c61136e58765": "Kept local-only on its host.",
   "dd981d9cb20aa955": "Keep local-only",
   "e1151725da4c25d5": "Undecided",
-  "c12a0b08d76ea1be": "Keep local-only"
+  "c12a0b08d76ea1be": "Keep local-only",
+  "d95f6304e8865166": "Control center projects file unreadable",
+  "ea4cbef27daaa918": "Its host can't read {path}. Fix or empty the file to choose here.",
+  "a0a1a862964390b2": "Its host can't read its control center projects file.",
+  "384824abdd7f000d": "Control center sync…",
+  "c0385d064c9db40a": "File unreadable"
 }
