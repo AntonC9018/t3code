@@ -10,6 +10,8 @@ import { connectionAtomRuntime } from "../connection/runtime";
 const projects = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
   label: "environment-data:control-center:projects",
   tag: CONTROL_CENTER_WS_METHODS.getProjects,
+  // Other tools on the host edit the file too; a slow poll picks their choices up.
+  refreshIntervalMs: 60_000,
 });
 
 const projectsOf = (environmentId: EnvironmentId) => projects({ environmentId, input: {} });

@@ -8,6 +8,7 @@ import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { T, useGT, useMessages } from "gt-react";
 import { CircleDashedIcon } from "lucide-react";
+import { useEffect, useEffectEvent } from "react";
 
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { controlCenterProjects } from "../../state/controlCenterProjects";
@@ -143,6 +144,13 @@ export function ControlCenterProjectSyncSettings({
 }: {
   readonly projects: ReadonlyArray<ProjectLocation>;
 }) {
+  const refreshHosts = useEffectEvent(() => {
+    for (const environmentId of new Set(projects.map((project) => project.environmentId))) {
+      appAtomRegistry.refresh(controlCenterProjects.projectsOf(environmentId));
+    }
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- other tools edit the host's file, so opening Project settings re-reads it
+  useEffect(() => refreshHosts(), []);
   return projects.map((project) => (
     <ControlCenterProjectSyncRow
       key={`${project.environmentId}:${project.workspaceRoot}`}
