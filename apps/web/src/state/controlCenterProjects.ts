@@ -1,0 +1,26 @@
+import {
+  createEnvironmentRpcCommand,
+  createEnvironmentRpcQueryAtomFamily,
+} from "@t3tools/client-runtime/state/runtime";
+import { CONTROL_CENTER_WS_METHODS, type EnvironmentId } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+
+import { connectionAtomRuntime } from "../connection/runtime";
+
+const projects = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+  label: "environment-data:control-center:projects",
+  tag: CONTROL_CENTER_WS_METHODS.getProjects,
+});
+
+const projectsOf = (environmentId: EnvironmentId) => projects({ environmentId, input: {} });
+
+/** One query per environment carries every project's choice; recording one refreshes it. */
+export const controlCenterProjects = {
+  projectsOf,
+  setProjectSync: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:control-center:set-project-sync",
+    tag: CONTROL_CENTER_WS_METHODS.setProjectSync,
+    onSettled: (target, registry) =>
+      Effect.sync(() => registry.refresh(projectsOf(target.environmentId))),
+  }),
+};

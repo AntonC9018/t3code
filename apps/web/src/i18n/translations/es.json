@@ -12859,5 +12859,13 @@
   "012c67c7f1a99e33": "Fusión automática de la pila",
   "4a18481bea4b4ad5": "Nuevo dispositivo conectado a {environmentLabel}",
   "4144ab6aa487528a": "{device} se conectó a través de {product}. ¿No fuiste tú? Revísalo.",
-  "a10cfdb27152c757": "{count, plural, one {{count} dispositivo se conectó} other {{count} dispositivos se conectaron}} a través de {product}. ¿No fuiste tú? Revísalos."
+  "a10cfdb27152c757": "{count, plural, one {{count} dispositivo se conectó} other {{count} dispositivos se conectaron}} a través de {product}. ¿No fuiste tú? Revísalos.",
+  "c8060913caec3290": "Control center sync undecided",
+  "0f7c266d4ed18ad7": "Synced to control center",
+  "78972851154086f6": "Undecided. Its host backs it up to the control center only once it is synced.",
+  "564642ca8f1d6d89": "Its host backs it up to the control center.",
+  "8051c61136e58765": "Kept local-only on its host.",
+  "dd981d9cb20aa955": "Keep local-only",
+  "e1151725da4c25d5": "Undecided",
+  "c12a0b08d76ea1be": "Keep local-only"
 }
