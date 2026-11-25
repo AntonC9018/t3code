@@ -1,6 +1,7 @@
 import {
   AuthSettingsWriteScope,
   CONTROL_CENTER_WS_METHODS,
+  ProjectId,
   clientRpcRequiredScopes,
   mcpClientScopes,
 } from "@t3tools/contracts";
@@ -9,11 +10,47 @@ import { assert, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
 import { requiredScopeForRpcMethod } from "../auth/RpcAuthorization.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ControlCenterProjects from "./ControlCenterProjects.ts";
+
+const KNOWN_WORKSPACE_ROOTS = ["/work/app", "/work/a", "/work/b"];
+
+const projectRow = (workspaceRoot: string): ProjectStore.ProjectRow => ({
+  projectId: ProjectId.make(`project-${workspaceRoot}`),
+  title: workspaceRoot,
+  hasCustomTitle: false,
+  workspaceRoot,
+  defaultModelSelection: null,
+  defaultThreadEnvMode: null,
+  autoPull: false,
+  faviconPath: null,
+  projectIcon: null,
+  scripts: [],
+  trackedFolders: [],
+  pinnedAt: null,
+  archivedAt: null,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  updatedAt: "2026-01-01T00:00:00.000Z",
+  deletedAt: null,
+});
+
+const layerWithKnownProjects = ControlCenterProjects.layer.pipe(
+  Layer.provide(
+    Layer.mock(ProjectStore.ProjectStoreV2)({
+      findActiveByWorkspaceRoot: (workspaceRoot) =>
+        Effect.succeed(
+          KNOWN_WORKSPACE_ROOTS.includes(workspaceRoot)
+            ? Option.some(projectRow(workspaceRoot))
+            : Option.none(),
+        ),
+    }),
+  ),
+);
 
 const withProjectsFile = <A, E, R>(
   filePath: string | undefined,
@@ -22,7 +59,7 @@ const withProjectsFile = <A, E, R>(
   Effect.gen(function* () {
     return yield* use(yield* ControlCenterProjects.ControlCenterProjects);
   }).pipe(
-    Effect.provide(ControlCenterProjects.layer),
+    Effect.provide(layerWithKnownProjects),
     Effect.provideService(
       HostProcess.Environment,
       filePath === undefined ? {} : { [ControlCenterProjects.PROJECTS_FILE_ENV]: filePath },
@@ -84,7 +121,7 @@ it.layer(NodeServices.layer)("ControlCenterProjects", (it) => {
         environment[ControlCenterProjects.PROJECTS_FILE_ENV] = filePath;
         return [before, yield* service.getProjects];
       }).pipe(
-        Effect.provide(ControlCenterProjects.layer),
+        Effect.provide(layerWithKnownProjects),
         Effect.provideService(HostProcess.Environment, environment),
       );
       assert.deepEqual(snapshots, [
@@ -177,13 +214,31 @@ it.layer(NodeServices.layer)("ControlCenterProjects", (it) => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect("refuses a relative workspace root", () =>
+  it.effect("refuses roots that are not this server's projects", () =>
     Effect.gen(function* () {
       const filePath = yield* tempProjectsFile;
-      const error = yield* withProjectsFile(filePath, (service) =>
-        Effect.flip(service.setProjectSync({ workspaceRoot: "work/app", sync: "synced" })),
+      const reasons = yield* withProjectsFile(filePath, (service) =>
+        Effect.forEach(["work/app", "/", "/work/unknown", "/work/app/../other"], (workspaceRoot) =>
+          Effect.flip(service.setProjectSync({ workspaceRoot, sync: "synced" })).pipe(
+            Effect.map((error) => error.reason),
+          ),
+        ),
       );
-      assert.equal(error.reason, "invalid-workspace-root");
+      assert.deepEqual(reasons, Array(4).fill("unknown-project"));
+      assert.isFalse(yield* Effect.flatMap(FileSystem.FileSystem, (fs) => fs.exists(filePath)));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("records a project under its resolved root", () =>
+    Effect.gen(function* () {
+      const filePath = yield* tempProjectsFile;
+      yield* withProjectsFile(filePath, (service) =>
+        service.setProjectSync({ workspaceRoot: "/work/other/../app/", sync: "synced" }),
+      );
+      assert.deepEqual(yield* readJson(filePath), {
+        version: 1,
+        projects: { "/work/app": "synced" },
+      });
     }).pipe(Effect.scoped),
   );
 

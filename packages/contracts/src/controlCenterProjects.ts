@@ -25,7 +25,8 @@ export type ControlCenterSetProjectSyncInput = typeof ControlCenterSetProjectSyn
 export const ControlCenterProjectsErrorReason = Schema.Literals([
   "disabled",
   "invalid-file",
-  "invalid-workspace-root",
+  "unknown-project",
+  "project-lookup-failed",
   "read-failed",
   "encode-failed",
   "write-failed",
@@ -36,7 +37,7 @@ export class ControlCenterProjectsError extends Schema.TaggedError<ControlCenter
   "ControlCenterProjectsError",
   {
     reason: ControlCenterProjectsErrorReason,
-    /** The projects file, or the workspace root an `invalid-workspace-root` names. */
+    /** The projects file, or the workspace root a project reason names. */
     path: Schema.optional(Schema.String),
     cause: Schema.optional(Schema.Defect()),
   },
@@ -48,8 +49,10 @@ export class ControlCenterProjectsError extends Schema.TaggedError<ControlCenter
         return "Control center sync is off: T3CODE_CONTROL_CENTER_PROJECTS_FILE is not set to an absolute path on this server.";
       case "invalid-file":
         return `Control center projects: ${file} is not a version 1 projects file; it was left untouched.`;
-      case "invalid-workspace-root":
-        return `Control center projects: ${this.path ?? "the workspace root"} is not an absolute path.`;
+      case "unknown-project":
+        return `Control center projects: ${this.path ?? "the workspace root"} is not a project on this server.`;
+      case "project-lookup-failed":
+        return `Control center projects: failed to look up the project at ${this.path ?? "the workspace root"}.`;
       case "read-failed":
         return `Control center projects: failed to read ${file}.`;
       case "encode-failed":

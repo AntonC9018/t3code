@@ -939,7 +939,7 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(layerPullRequestService),
   Layer.provide(layerThreadIssueService),
   Layer.provide(layerIssueService),
-  Layer.provide(ControlCenterProjects.layer),
+  Layer.provide(ControlCenterProjects.layer.pipe(Layer.provide(ProjectStore.layer))),
   // The same activity instance RunExecutionService reports to, by layer memoization.
   Layer.provide(
     ServerBrowser.layer.pipe(

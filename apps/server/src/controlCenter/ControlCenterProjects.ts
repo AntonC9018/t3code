@@ -18,6 +18,9 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import { isFilesystemRoot } from "../worktreesDirectory.ts";
+
 /**
  * Set on hosts whose backup tooling reads per-project sync choices; unset or relative turns the
  * feature off. The server reads its own environment, so for the desktop app the variable belongs in
@@ -68,6 +71,7 @@ const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const platform = yield* HostProcess.Platform;
+  const projectStore = yield* ProjectStore.ProjectStoreV2;
   const writeSemaphore = yield* Semaphore.make(1);
   const warnedRelativePath = yield* Ref.make<string | undefined>(undefined);
 
@@ -110,24 +114,46 @@ const make = Effect.gen(function* () {
     return { enabled: true, projects: decidedProjects(yield* readDocument(filePath)) };
   }).pipe(Effect.withSpan("ControlCenterProjects.getProjects"));
 
+  // Project roots are stored resolved, so the same resolution makes a client's root comparable.
+  const knownWorkspaceRoot = Effect.fn("ControlCenterProjects.knownWorkspaceRoot")(function* (
+    workspaceRoot: string,
+  ) {
+    const unknownProject = new ControlCenterProjectsError({
+      reason: "unknown-project",
+      path: workspaceRoot,
+    });
+    if (!path.isAbsolute(workspaceRoot)) return yield* unknownProject;
+    const resolved = path.resolve(workspaceRoot);
+    if (isFilesystemRoot(resolved, path)) return yield* unknownProject;
+    const project = yield* projectStore
+      .findActiveByWorkspaceRoot(resolved)
+      .pipe(
+        Effect.mapError(
+          (cause) =>
+            new ControlCenterProjectsError({
+              reason: "project-lookup-failed",
+              path: resolved,
+              cause,
+            }),
+        ),
+      );
+    if (Option.isNone(project)) return yield* unknownProject;
+    return resolved;
+  });
+
   // Re-read under the lock so a write keeps whatever other tools saved since the last read.
   const setProjectSync = Effect.fn("ControlCenterProjects.setProjectSync")(function* (
     input: ControlCenterSetProjectSyncInput,
   ) {
     const filePath = yield* configuredFile;
     if (filePath === undefined) return yield* disabledProjectsError;
-    if (!path.isAbsolute(input.workspaceRoot)) {
-      return yield* new ControlCenterProjectsError({
-        reason: "invalid-workspace-root",
-        path: input.workspaceRoot,
-      });
-    }
+    const workspaceRoot = yield* knownWorkspaceRoot(input.workspaceRoot);
     yield* writeSemaphore.withPermits(1)(
       Effect.gen(function* () {
         const document = yield* readDocument(filePath);
         const contents = yield* encodeProjectsDocument({
           ...document,
-          projects: { ...document.projects, [input.workspaceRoot]: input.sync },
+          projects: { ...document.projects, [workspaceRoot]: input.sync },
         }).pipe(
           Effect.mapError(
             (cause) =>
