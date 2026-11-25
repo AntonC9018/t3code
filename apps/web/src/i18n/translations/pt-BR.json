@@ -12877,5 +12877,7 @@
   "ea4cbef27daaa918": "Its host can't read {path}. Fix or empty the file to choose here.",
   "a0a1a862964390b2": "Its host can't read its control center projects file.",
   "384824abdd7f000d": "Control center sync…",
-  "c0385d064c9db40a": "File unreadable"
+  "c0385d064c9db40a": "File unreadable",
+  "9cb3d47cc070eb85": "Keep {location} local-only",
+  "5ecce7b34fa629f5": "Sync {location} to control center"
 }

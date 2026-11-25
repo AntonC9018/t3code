@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { Atom } from "effect/reactivity";
 import {
   isControlCenterProjectsError,
   type ControlCenterProjectSync,
@@ -17,10 +18,14 @@ import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
+  controlCenterFolderMark,
+  controlCenterFolderMenuItems,
+  controlCenterFolderTarget,
   controlCenterHostProjects,
+  controlCenterMemberLabels,
   controlCenterProjectSyncState,
-  controlCenterSyncMenuItems,
   controlCenterSyncSelection,
+  type ControlCenterHostProjects,
 } from "./controlCenterProjectSync.logic";
 
 interface ProjectLocation {
@@ -28,12 +33,37 @@ interface ProjectLocation {
   readonly workspaceRoot: string;
 }
 
+/** A sidebar folder: one project, or several grouped by repository or path. */
+interface ProjectFolder {
+  readonly memberProjects: ReadonlyArray<ProjectLocation>;
+}
+
 function useHostProjects(environmentId: EnvironmentId) {
   return controlCenterHostProjects(useAtomValue(controlCenterProjects.projectsOf(environmentId)));
 }
 
+const membersOf = <Project extends ProjectLocation>(
+  projects: ReadonlyArray<Project>,
+  read: (environmentId: EnvironmentId) => ControlCenterHostProjects,
+) =>
+  projects.map((project) => ({
+    project,
+    state: controlCenterProjectSyncState(read(project.environmentId), project.workspaceRoot),
+  }));
+
 const readHostProjects = (environmentId: EnvironmentId) =>
   controlCenterHostProjects(appAtomRegistry.get(controlCenterProjects.projectsOf(environmentId)));
+
+// Keyed by the members' locations, so a folder header re-renders only when its mark changes.
+const folderMarkAtom = Atom.family((key: string) =>
+  Atom.make((get) => {
+    const locations: ReadonlyArray<ProjectLocation> = JSON.parse(key);
+    const members = membersOf(locations, (environmentId) =>
+      controlCenterHostProjects(get(controlCenterProjects.projectsOf(environmentId))),
+    );
+    return controlCenterFolderMark(members.map((member) => member.state));
+  }),
+);
 
 const canEdit = (environmentId: EnvironmentId) =>
   appAtomRegistry.get(controlCenterProjects.setProjectSync.permissionAtom(environmentId));
@@ -47,46 +77,54 @@ function useRecordSync() {
     });
 }
 
-/** The project context menu's control-center items, and what a click on one does. */
-export function useControlCenterProjectSyncMenu<Project extends ProjectLocation>(
-  openProjectSettings: (project: Project) => void,
+/** A folder context menu's control-center items, and what a click on one does. */
+export function useControlCenterProjectSyncMenu<Folder extends ProjectFolder>(
+  openProjectSettings: (folder: Folder) => void,
 ) {
   const resolve = useMessages();
   const record = useRecordSync();
+  const membersOfFolder = (folder: Folder) => membersOf(folder.memberProjects, readHostProjects);
   return {
-    items: (project: Project) =>
-      controlCenterSyncMenuItems(
-        controlCenterProjectSyncState(
-          readHostProjects(project.environmentId),
-          project.workspaceRoot,
-        ),
-        canEdit(project.environmentId),
+    items: (folder: Folder) =>
+      controlCenterFolderMenuItems(
+        membersOfFolder(folder),
+        (project) => canEdit(project.environmentId),
         resolve,
       ),
     /** Acts on a clicked item of these; false when the item is not one of them. */
-    select: (project: Project, itemId: string | null) => {
+    select: (folder: Folder, itemId: string | null) => {
       const selection = controlCenterSyncSelection(itemId);
       if (selection === undefined) return false;
-      if (selection === "settings") openProjectSettings(project);
-      else record(project, selection);
+      if (selection === "settings") {
+        openProjectSettings(folder);
+        return true;
+      }
+      const target = controlCenterFolderTarget(membersOfFolder(folder));
+      if (target !== null && target !== "settings") record(target.project, selection);
       return true;
     },
   };
 }
 
-/** Marks a project whose control-center choice nobody has made yet, or cannot be read. */
-export function ControlCenterSyncMark({ project }: { readonly project: ProjectLocation }) {
+/** Marks a folder with a checkout whose control-center choice nobody made, or cannot be read. */
+export function ControlCenterFolderMark({ folder }: { readonly folder: ProjectFolder }) {
   const gt = useGT();
-  const state = controlCenterProjectSyncState(
-    useHostProjects(project.environmentId),
-    project.workspaceRoot,
+  const mark = useAtomValue(
+    folderMarkAtom(
+      JSON.stringify(
+        folder.memberProjects.map(({ environmentId, workspaceRoot }) => ({
+          environmentId,
+          workspaceRoot,
+        })),
+      ),
+    ),
   );
-  if (state !== "undecided" && state !== "unreadable") return null;
+  if (mark === null) return null;
   const label =
-    state === "unreadable"
+    mark === "unreadable"
       ? gt("Control center projects file unreadable")
       : gt("Control center sync undecided");
-  const Icon = state === "unreadable" ? TriangleAlertIcon : CircleDashedIcon;
+  const Icon = mark === "unreadable" ? TriangleAlertIcon : CircleDashedIcon;
   return (
     <Tooltip>
       <TooltipTrigger
@@ -96,7 +134,7 @@ export function ControlCenterSyncMark({ project }: { readonly project: ProjectLo
             aria-label={label}
             className={cn(
               "inline-flex shrink-0 items-center",
-              state === "unreadable" ? "text-warning" : "text-sidebar-muted-foreground",
+              mark === "unreadable" ? "text-warning" : "text-sidebar-muted-foreground",
             )}
           />
         }
@@ -108,7 +146,14 @@ export function ControlCenterSyncMark({ project }: { readonly project: ProjectLo
   );
 }
 
-function ControlCenterProjectSyncRow({ project }: { readonly project: ProjectLocation }) {
+function ControlCenterProjectSyncRow({
+  project,
+  label,
+}: {
+  readonly project: ProjectLocation;
+  /** Which of the folder's checkouts this is, when it has several. */
+  readonly label: string | null;
+}) {
   const gt = useGT();
   const host = useHostProjects(project.environmentId);
   const state = controlCenterProjectSyncState(host, project.workspaceRoot);
@@ -121,6 +166,7 @@ function ControlCenterProjectSyncRow({ project }: { readonly project: ProjectLoc
     return (
       <SettingsRow
         title={gt("Synced to control center")}
+        status={label}
         description={
           <span className="text-destructive">
             {isControlCenterProjectsError(host) && host.path !== undefined
@@ -136,6 +182,7 @@ function ControlCenterProjectSyncRow({ project }: { readonly project: ProjectLoc
   return (
     <SettingsRow
       title={gt("Synced to control center")}
+      status={label}
       description={
         state === "undecided"
           ? gt("Undecided. Its host backs it up to the control center only once it is synced.")
@@ -150,6 +197,11 @@ function ControlCenterProjectSyncRow({ project }: { readonly project: ProjectLoc
               size="sm"
               variant="outline"
               disabled={!editable}
+              aria-label={
+                label === null
+                  ? gt("Keep local-only")
+                  : gt("Keep {location} local-only", { location: label })
+              }
               onClick={() => record(project, "local-only")}
             >
               <T>Keep local-only</T>
@@ -159,7 +211,11 @@ function ControlCenterProjectSyncRow({ project }: { readonly project: ProjectLoc
             checked={state === "synced"}
             disabled={!editable}
             onCheckedChange={(checked) => record(project, checked ? "synced" : "local-only")}
-            aria-label={gt("Synced to control center")}
+            aria-label={
+              label === null
+                ? gt("Synced to control center")
+                : gt("Sync {location} to control center", { location: label })
+            }
           />
         </div>
       }
@@ -171,8 +227,9 @@ function ControlCenterProjectSyncRow({ project }: { readonly project: ProjectLoc
 export function ControlCenterProjectSyncSettings({
   projects,
 }: {
-  readonly projects: ReadonlyArray<ProjectLocation>;
+  readonly projects: ReadonlyArray<ProjectLocation & { readonly environmentLabel: string | null }>;
 }) {
+  const labels = controlCenterMemberLabels(projects);
   const refreshHosts = useEffectEvent(() => {
     for (const environmentId of new Set(projects.map((project) => project.environmentId))) {
       appAtomRegistry.refresh(controlCenterProjects.projectsOf(environmentId));
@@ -180,10 +237,11 @@ export function ControlCenterProjectSyncSettings({
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- other tools edit the host's file, so opening Project settings re-reads it
   useEffect(() => refreshHosts(), []);
-  return projects.map((project) => (
+  return projects.map((project, index) => (
     <ControlCenterProjectSyncRow
       key={`${project.environmentId}:${project.workspaceRoot}`}
       project={project}
+      label={labels[index] ?? null}
     />
   ));
 }

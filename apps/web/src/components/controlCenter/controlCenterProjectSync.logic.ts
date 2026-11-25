@@ -48,36 +48,77 @@ type ControlCenterSyncMenuId =
   | (typeof CONTROL_CENTER_SYNC_MENU_IDS)[keyof typeof CONTROL_CENTER_SYNC_MENU_IDS]
   | typeof CONTROL_CENTER_SETTINGS_MENU_ID;
 
+export interface ControlCenterMember<Project> {
+  readonly project: Project;
+  readonly state: ControlCenterProjectSyncState | null;
+}
+
+/** A folder's marker: a file its host cannot read comes first, then a checkout nobody decided. */
+export function controlCenterFolderMark(
+  states: ReadonlyArray<ControlCenterProjectSyncState | null>,
+): "unreadable" | "undecided" | null {
+  if (states.includes("unreadable")) return "unreadable";
+  return states.includes("undecided") ? "undecided" : null;
+}
+
+/**
+ * The one checkout a folder's menu decides for directly. Several that take a choice, or a file
+ * that cannot be read, go to Project settings, which lists and explains each one.
+ */
+export function controlCenterFolderTarget<Project>(
+  members: ReadonlyArray<ControlCenterMember<Project>>,
+):
+  | { readonly project: Project; readonly state: ControlCenterProjectSync | "undecided" }
+  | "settings"
+  | null {
+  const deciders = members.filter((member) => member.state !== null);
+  const [only] = deciders;
+  if (only === undefined) return null;
+  if (deciders.length > 1 || only.state === null || only.state === "unreadable") return "settings";
+  return { project: only.project, state: only.state };
+}
+
+export function controlCenterFolderMenuItems<Project>(
+  members: ReadonlyArray<ControlCenterMember<Project>>,
+  canEdit: (project: Project) => boolean,
+  resolve: MessageResolver = m,
+): ContextMenuItem<ControlCenterSyncMenuId>[] {
+  const target = controlCenterFolderTarget(members);
+  if (target === null) return [];
+  if (target !== "settings") return syncMenuItems(target.state, canEdit(target.project), resolve);
+  const mark = controlCenterFolderMark(members.map((member) => member.state));
+  return [
+    {
+      id: CONTROL_CENTER_SETTINGS_MENU_ID,
+      label: resolve(msg("Control center sync…")),
+      separatorBefore: true,
+      ...(mark === "unreadable"
+        ? { detail: resolve(msg("File unreadable", { $context: "control center projects file" })) }
+        : mark === "undecided"
+          ? { detail: resolve(undecidedDetail) }
+          : {}),
+    },
+  ];
+}
+
+const undecidedDetail = msg("Undecided", { $context: "control center sync not chosen yet" });
+
 /**
  * A checkbox for "synced"; clearing it records "local-only". An undecided project shows it clear
  * but marked, and also offers recording "local-only" directly, since clearing a clear box cannot.
- * An unreadable file offers only Project settings, which says what is wrong.
  */
-export function controlCenterSyncMenuItems(
-  state: ControlCenterProjectSyncState | null,
+function syncMenuItems(
+  state: ControlCenterProjectSync | "undecided",
   canEdit: boolean,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver,
 ): ContextMenuItem<ControlCenterSyncMenuId>[] {
-  if (state === null) return [];
-  if (state === "unreadable") {
-    return [
-      {
-        id: CONTROL_CENTER_SETTINGS_MENU_ID,
-        label: resolve(msg("Control center sync…")),
-        detail: resolve(msg("File unreadable", { $context: "control center projects file" })),
-        separatorBefore: true,
-      },
-    ];
-  }
   const checkbox: ContextMenuItem<ControlCenterSyncMenuId> = {
     id: CONTROL_CENTER_SYNC_MENU_IDS[state === "synced" ? "local-only" : "synced"],
     label: resolve(msg("Synced to control center")),
     checked: state === "synced",
     separatorBefore: true,
     disabled: !canEdit,
-    ...(state === "undecided"
-      ? { detail: resolve(msg("Undecided", { $context: "control center sync not chosen yet" })) }
-      : {}),
+    ...(state === "undecided" ? { detail: resolve(undecidedDetail) } : {}),
   };
   if (state !== "undecided") return [checkbox];
   return [
@@ -88,6 +129,27 @@ export function controlCenterSyncMenuItems(
       disabled: !canEdit,
     },
   ];
+}
+
+/**
+ * How Project settings tells a folder's checkouts apart: by environment, by path, or both, as they
+ * differ. A folder of one checkout needs no label.
+ */
+export function controlCenterMemberLabels(
+  members: ReadonlyArray<{
+    readonly environmentLabel: string | null;
+    readonly workspaceRoot: string;
+  }>,
+): Array<string | null> {
+  if (members.length < 2) return members.map(() => null);
+  const differ = (values: ReadonlyArray<string | null>) => new Set(values).size > 1;
+  const byEnvironment = differ(members.map((member) => member.environmentLabel));
+  const byRoot = !byEnvironment || differ(members.map((member) => member.workspaceRoot));
+  return members.map((member) => {
+    const environment = byEnvironment ? member.environmentLabel : null;
+    const root = byRoot || environment === null ? member.workspaceRoot : null;
+    return [environment, root].filter((part) => part !== null).join(" · ");
+  });
 }
 
 /** What a clicked item does: record a choice, open Project settings, or nothing of ours. */

@@ -9,7 +9,11 @@ import {
   CONTROL_CENTER_SYNC_MENU_IDS,
   controlCenterHostProjects,
   controlCenterProjectSyncState,
-  controlCenterSyncMenuItems,
+  controlCenterFolderMark,
+  controlCenterFolderMenuItems,
+  controlCenterFolderTarget,
+  controlCenterMemberLabels,
+  type ControlCenterProjectSyncState,
   controlCenterSyncSelection,
 } from "./controlCenterProjectSync.logic";
 
@@ -51,20 +55,25 @@ describe("controlCenterProjectSyncState", () => {
   });
 });
 
-describe("controlCenterSyncMenuItems", () => {
+type State = ControlCenterProjectSyncState | null;
+const one = (state: State) => [{ project: "/work/app", state }];
+const itemsFor = (members: ReadonlyArray<{ project: string; state: State }>, canEdit = true) =>
+  controlCenterFolderMenuItems(members, () => canEdit);
+
+describe("controlCenterFolderMenuItems for a folder of one checkout", () => {
   it("adds nothing when the server does not take the choice", () => {
-    expect(controlCenterSyncMenuItems(null, true)).toEqual([]);
+    expect(itemsFor(one(null))).toEqual([]);
   });
 
   it("checks the box for a synced project, and clearing it records local-only", () => {
-    const [checkbox, ...rest] = controlCenterSyncMenuItems("synced", true);
+    const [checkbox, ...rest] = itemsFor(one("synced"));
     expect(rest).toEqual([]);
     expect(checkbox).toMatchObject({ label: "Synced to control center", checked: true });
     expect(controlCenterSyncSelection(checkbox!.id)).toBe("local-only");
   });
 
   it("clears the box for a local-only project, and checking it records synced", () => {
-    const [checkbox, ...rest] = controlCenterSyncMenuItems("local-only", true);
+    const [checkbox, ...rest] = itemsFor(one("local-only"));
     expect(rest).toEqual([]);
     expect(checkbox).toMatchObject({ checked: false });
     expect(checkbox).not.toHaveProperty("detail");
@@ -72,7 +81,7 @@ describe("controlCenterSyncMenuItems", () => {
   });
 
   it("marks an undecided project and offers recording local-only directly", () => {
-    const [checkbox, keepLocal] = controlCenterSyncMenuItems("undecided", true);
+    const [checkbox, keepLocal] = itemsFor(one("undecided"));
     expect(checkbox).toMatchObject({ checked: false, detail: "Undecided" });
     expect(controlCenterSyncSelection(checkbox!.id)).toBe("synced");
     expect(keepLocal).toMatchObject({ label: "Keep local-only" });
@@ -80,16 +89,72 @@ describe("controlCenterSyncMenuItems", () => {
   });
 
   it("sends an unreadable file to Project settings", () => {
-    const items = controlCenterSyncMenuItems("unreadable", true);
-    expect(items).toMatchObject([
+    expect(itemsFor(one("unreadable"))).toMatchObject([
       { id: CONTROL_CENTER_SETTINGS_MENU_ID, detail: "File unreadable" },
     ]);
     expect(controlCenterSyncSelection(CONTROL_CENTER_SETTINGS_MENU_ID)).toBe("settings");
   });
 
   it("disables the items for a session that cannot change settings", () => {
-    const items = controlCenterSyncMenuItems("undecided", false);
+    const items = itemsFor(one("undecided"), false);
     expect(items.every((item) => item.disabled === true)).toBe(true);
+  });
+});
+
+describe("a folder of several checkouts", () => {
+  it("decides directly for the only checkout whose host takes the choice", () => {
+    const members = [
+      { project: "/work/app", state: null },
+      { project: "/other/app", state: "local-only" as const },
+    ];
+    expect(controlCenterFolderTarget(members)).toEqual({
+      project: "/other/app",
+      state: "local-only",
+    });
+    expect(itemsFor(members)).toMatchObject([{ checked: false }]);
+  });
+
+  it("sends several deciding checkouts to Project settings, marked by the most urgent", () => {
+    const members = [
+      { project: "/work/app", state: "synced" as const },
+      { project: "/other/app", state: "undecided" as const },
+    ];
+    expect(controlCenterFolderTarget(members)).toBe("settings");
+    expect(itemsFor(members)).toMatchObject([
+      { id: CONTROL_CENTER_SETTINGS_MENU_ID, label: "Control center sync…", detail: "Undecided" },
+    ]);
+    expect(controlCenterFolderMark(["synced", "undecided", null])).toBe("undecided");
+    expect(controlCenterFolderMark(["undecided", "unreadable"])).toBe("unreadable");
+    expect(controlCenterFolderMark(["synced", "local-only", null])).toBeNull();
+  });
+});
+
+describe("controlCenterMemberLabels", () => {
+  it("leaves a folder of one checkout unlabeled", () => {
+    expect(
+      controlCenterMemberLabels([{ environmentLabel: "Laptop", workspaceRoot: "/a" }]),
+    ).toEqual([null]);
+  });
+
+  it("names whichever of environment and path tells checkouts apart", () => {
+    expect(
+      controlCenterMemberLabels([
+        { environmentLabel: "Laptop", workspaceRoot: "/work/app" },
+        { environmentLabel: "Server", workspaceRoot: "/work/app" },
+      ]),
+    ).toEqual(["Laptop", "Server"]);
+    expect(
+      controlCenterMemberLabels([
+        { environmentLabel: "Laptop", workspaceRoot: "/work/app" },
+        { environmentLabel: "Laptop", workspaceRoot: "/work/app-copy" },
+      ]),
+    ).toEqual(["/work/app", "/work/app-copy"]);
+    expect(
+      controlCenterMemberLabels([
+        { environmentLabel: "Laptop", workspaceRoot: "/work/app" },
+        { environmentLabel: null, workspaceRoot: "/srv/app" },
+      ]),
+    ).toEqual(["Laptop · /work/app", "/srv/app"]);
   });
 });
 
