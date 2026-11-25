@@ -146,8 +146,8 @@ it.layer(NodeServices.layer)("ControlCenterProjects", (it) => {
       const filePath = yield* tempProjectsFile;
       yield* writeText(filePath, "\n");
       const snapshot = yield* withProjectsFile(filePath, (service) =>
-        Effect.andThen(service.getProjects, (before) =>
-          Effect.as(service.setProjectSync({ workspaceRoot: "/work/app", sync: "synced" }), before),
+        service.getProjects.pipe(
+          Effect.tap(() => service.setProjectSync({ workspaceRoot: "/work/app", sync: "synced" })),
         ),
       );
       assert.deepEqual(snapshot, { enabled: true, projects: {} });
