@@ -44,7 +44,7 @@ export const CONTROL_CENTER_SYNC_MENU_IDS = {
   "local-only": "control-center-sync:local-only",
 } as const satisfies Record<ControlCenterProjectSync, string>;
 export const CONTROL_CENTER_SETTINGS_MENU_ID = "control-center-sync:settings";
-type ControlCenterSyncMenuId =
+export type ControlCenterSyncMenuId =
   | (typeof CONTROL_CENTER_SYNC_MENU_IDS)[keyof typeof CONTROL_CENTER_SYNC_MENU_IDS]
   | typeof CONTROL_CENTER_SETTINGS_MENU_ID;
 
@@ -167,6 +167,10 @@ export function controlCenterMemberLabels(
     const root = byRoot || environment === null ? member.workspaceRoot : null;
     return [environment, root].filter((part) => part !== null).join(" · ");
   });
+}
+
+export function isControlCenterSyncMenuId(id: string | null): id is ControlCenterSyncMenuId {
+  return controlCenterSyncSelection(id) !== undefined;
 }
 
 /** What a clicked item does: record a choice, open Project settings, or nothing of ours. */

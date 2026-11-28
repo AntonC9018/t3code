@@ -137,6 +137,11 @@ export function useControlCenterProjectSyncMenu<Folder extends ProjectFolder>(
   };
 }
 
+/** Marks a single checkout whose control-center choice nobody made, or cannot be read. */
+export function ControlCenterProjectMark({ project }: { readonly project: ProjectLocation }) {
+  return <ControlCenterFolderMark folder={{ memberProjects: [project] }} />;
+}
+
 /** Marks a folder with a checkout whose control-center choice nobody made, or cannot be read. */
 export function ControlCenterFolderMark({ folder }: { readonly folder: ProjectFolder }) {
   const gt = useGT();
