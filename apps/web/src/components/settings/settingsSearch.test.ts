@@ -126,7 +126,7 @@ describe("searchSettings", () => {
       hasThreadAutoSettlement: false,
     };
     for (const enabled of [false, true]) {
-      const navPaths = settingsNavGroups(enabled).flatMap((group) => group.paths);
+      const navPaths = settingsNavGroups(enabled, false).flatMap((group) => group.paths);
       const searchPaths = searchSettings(
         "1password",
         filterAvailableSettingsSearchItems({
@@ -136,6 +136,29 @@ describe("searchSettings", () => {
       ).map((item) => item.to);
       expect(navPaths.includes("/settings/secrets")).toBe(enabled);
       expect(searchPaths.includes("/settings/secrets")).toBe(enabled);
+    }
+  });
+
+  it("shows the Control center page in nav and search only when a host enables it", () => {
+    const availability = {
+      hasCloudPublicConfig: false,
+      hasEnvironment: true,
+      hasProviderSettingsEnvironment: true,
+      canManageLocalBackend: false,
+      isWslSettingsRowVisible: false,
+      hasThreadAutoSettlement: false,
+    };
+    for (const enabled of [false, true]) {
+      const navPaths = settingsNavGroups(false, enabled).flatMap((group) => group.paths);
+      const searchPaths = searchSettings(
+        "control center",
+        filterAvailableSettingsSearchItems({
+          ...availability,
+          hasControlCenterEnvironment: enabled,
+        }),
+      ).map((item) => item.to);
+      expect(navPaths.includes("/settings/control-center")).toBe(enabled);
+      expect(searchPaths.includes("/settings/control-center")).toBe(enabled);
     }
   });
 

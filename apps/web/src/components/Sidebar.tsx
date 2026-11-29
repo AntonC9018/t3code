@@ -165,6 +165,11 @@ import { useThreadSearch } from "../state/queries";
 import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
 import { readEnvironmentScope, useEnvironmentScope } from "../state/session";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import {
+  ControlCenterFolderMark,
+  useControlCenterProjectSyncMenu,
+} from "./controlCenter/ControlCenterProjectSync";
+import { isControlCenterSyncMenuId } from "./controlCenter/controlCenterProjectSync.logic";
 import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
 import { openGuestShareDialog } from "./chat/guestShareDialogState";
 import {
@@ -1307,6 +1312,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const target = entry?.targetProject ?? group;
     void handleNewThread(scopeProjectRef(target.environmentId, target.id));
   });
+  const controlCenterSyncMenu = useControlCenterProjectSyncMenu(openProjectSettings);
   const handleProjectFolderContextMenu = useStableCallback(
     (
       group: SidebarProjectSnapshot,
@@ -1315,6 +1321,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     ) => {
       const api = readLocalApi();
       if (!api) return;
+      const syncMenu = controlCenterSyncMenu.prepare(group);
       void (async () => {
         const clicked = await settlePromise(() =>
           api.contextMenu.show(
@@ -1329,12 +1336,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   ]
                 : []),
               { id: "project-settings", label: gt("Project settings"), icon: "settings" },
+              ...syncMenu.items,
             ],
             position,
             source,
           ),
         );
         if (clicked._tag === "Failure") return;
+        if (syncMenu.select(clicked.value)) return;
         switch (clicked.value) {
           case "new-thread":
             startThreadInProjectFolder(group);
@@ -2755,50 +2764,70 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 projectRef.projectId === thread.projectId,
             ),
           ) ?? null;
+        const threadProject =
+          threadProjectGroup?.memberProjects.find(
+            (project) =>
+              project.environmentId === threadRef.environmentId && project.id === thread.projectId,
+          ) ?? null;
+        const syncMenu =
+          threadProjectGroup && threadProject
+            ? controlCenterSyncMenu.prepare(threadProjectGroup, {
+                members: [threadProject],
+                settingsTarget: {
+                  environmentId: threadRef.environmentId,
+                  projectId: thread.projectId,
+                },
+              })
+            : null;
+        const baseItems = buildThreadActionMenuItems({
+          canOperate: readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope),
+          canTriage: threadTriagePermitted(threadRef.environmentId),
+          branch: thread.branch ?? null,
+          // An archived project is not a filter choice.
+          projectFilter:
+            threadProjectGroup && !threadProjectGroup.archived
+              ? {
+                  label: threadProjectGroup.displayName,
+                  isActive: projectScopeKeys.includes(threadProjectGroup.projectKey),
+                }
+              : null,
+          isPinned,
+          isSettled,
+          autoSettleEnabled: thread.autoSettleDisabledAt == null,
+          isSnoozed,
+          canSnoozeNow: canSnooze(thread, { now: new Date().toISOString() }),
+          isRegeneratingTitle,
+          isRunning: !threadRuntimeCanArchive(thread.runtime),
+          hasCompletedRun: canMarkLatestRunUnread(thread.latestRun),
+          canShareWithGuest: appAtomRegistry.get(canShareWithGuestAtom(threadRef.environmentId)),
+          canTurnIntoProject: canTurnThreadIntoProject(threadRef),
+          canRename: !fromSearch,
+          supports: {
+            settlement: configLoaded,
+            autoSettleOptOut: supportsAutoSettleOptOut,
+            snooze: configLoaded,
+            pinning: configLoaded,
+            titleRegeneration: configLoaded,
+          },
+          snoozePresets,
+        });
+        const projectSettingsIndex = baseItems.findIndex((item) => item.id === "project-settings");
+        const menuItems =
+          syncMenu && syncMenu.items.length > 0 && projectSettingsIndex >= 0
+            ? [
+                ...baseItems.slice(0, projectSettingsIndex + 1),
+                ...syncMenu.items,
+                ...baseItems.slice(projectSettingsIndex + 1),
+              ]
+            : baseItems;
         const clicked = await settlePromise(() =>
-          api.contextMenu.show(
-            buildThreadActionMenuItems({
-              canOperate: readEnvironmentScope(
-                threadRef.environmentId,
-                AuthOrchestrationOperateScope,
-              ),
-              canTriage: threadTriagePermitted(threadRef.environmentId),
-              branch: thread.branch ?? null,
-              // An archived project is not a filter choice.
-              projectFilter:
-                threadProjectGroup && !threadProjectGroup.archived
-                  ? {
-                      label: threadProjectGroup.displayName,
-                      isActive: projectScopeKeys.includes(threadProjectGroup.projectKey),
-                    }
-                  : null,
-              isPinned,
-              isSettled,
-              autoSettleEnabled: thread.autoSettleDisabledAt == null,
-              isSnoozed,
-              canSnoozeNow: canSnooze(thread, { now: new Date().toISOString() }),
-              isRegeneratingTitle,
-              isRunning: !threadRuntimeCanArchive(thread.runtime),
-              hasCompletedRun: canMarkLatestRunUnread(thread.latestRun),
-              canShareWithGuest: appAtomRegistry.get(
-                canShareWithGuestAtom(threadRef.environmentId),
-              ),
-              canTurnIntoProject: canTurnThreadIntoProject(threadRef),
-              canRename: !fromSearch,
-              supports: {
-                settlement: configLoaded,
-                autoSettleOptOut: supportsAutoSettleOptOut,
-                snooze: configLoaded,
-                pinning: configLoaded,
-                titleRegeneration: configLoaded,
-              },
-              snoozePresets,
-            }),
-            position,
-            source,
-          ),
+          api.contextMenu.show(menuItems, position, source),
         );
         if (clicked._tag === "Failure" || clicked.value === null) return;
+        if (isControlCenterSyncMenuId(clicked.value)) {
+          syncMenu?.select(clicked.value);
+          return;
+        }
         if (
           threadActionRequiresOperate(clicked.value) &&
           !checkThreadOperations([thread], isThreadTriageAction(clicked.value))
@@ -3321,6 +3350,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 <FolderIcon className="size-4 shrink-0" />
                               )}
                             </ProjectScopeRowIcon>
+                            {project ? <ControlCenterFolderMark folder={project} /> : null}
                             <span className="min-w-0 truncate text-sm">{item.label}</span>
                             {project && showProjectEnvironments ? (
                               <ProjectEnvironmentBadge
