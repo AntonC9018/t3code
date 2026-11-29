@@ -94,6 +94,29 @@ describe("searchSettings", () => {
     }
   });
 
+  it("shows the Control center page in nav and search only when a host enables it", () => {
+    const availability = {
+      hasCloudPublicConfig: false,
+      hasEnvironment: true,
+      hasProviderSettingsEnvironment: true,
+      canManageLocalBackend: false,
+      isWslSettingsRowVisible: false,
+      hasThreadAutoSettlement: false,
+    };
+    for (const enabled of [false, true]) {
+      const navPaths = settingsNavGroups(false, enabled).flatMap((group) => group.paths);
+      const searchPaths = searchSettings(
+        "control center",
+        filterAvailableSettingsSearchItems({
+          ...availability,
+          hasControlCenterEnvironment: enabled,
+        }),
+      ).map((item) => item.to);
+      expect(navPaths.includes("/settings/control-center")).toBe(enabled);
+      expect(searchPaths.includes("/settings/control-center")).toBe(enabled);
+    }
+  });
+
   it("finds where subagents and side chats open by any of its names", () => {
     for (const query of ["side panel", "subagent", "side chat", "linked thread", "middle click"]) {
       expect(searchSettings(query).map((item) => item.id)).toContain("side-thread-open-target");

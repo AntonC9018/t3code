@@ -10,6 +10,7 @@ import { AsyncResult } from "effect/reactivity";
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "../../i18n/messages";
+import { normalizeSearchText } from "../../lib/utils";
 
 /** A host's answer: its choices, the error its unreadable file gave, or nothing while off or loading. */
 export type ControlCenterHostProjects =
@@ -27,6 +28,13 @@ export function controlCenterHostProjects(
 }
 
 export type ControlCenterProjectSyncState = ControlCenterProjectSync | "undecided" | "unreadable";
+
+/** Whether a host has control-center project sync configured (including when its file is unreadable). */
+export function isControlCenterHostEnabled(host: ControlCenterHostProjects): boolean {
+  if (host === undefined) return false;
+  if (isControlCenterProjectsError(host)) return true;
+  return host.enabled;
+}
 
 /** The project's choice, or null when its server does not take one. */
 export function controlCenterProjectSyncState(
@@ -181,4 +189,74 @@ export function controlCenterSyncSelection(
   return (Object.keys(CONTROL_CENTER_SYNC_MENU_IDS) as ControlCenterProjectSync[]).find(
     (sync) => CONTROL_CENTER_SYNC_MENU_IDS[sync] === id,
   );
+}
+
+const GROUP_RANK: Readonly<Record<ControlCenterProjectSyncState, number>> = {
+  undecided: 0,
+  synced: 1,
+  "local-only": 2,
+  unreadable: 3,
+};
+
+export interface ControlCenterSyncListEntry {
+  readonly key: string;
+  readonly title: string;
+  readonly workspaceRoot: string;
+  readonly environmentLabel: string | null;
+  readonly state: ControlCenterProjectSyncState;
+  readonly editable: boolean;
+}
+
+/**
+ * Orders projects for the Control center settings list: undecided first so they are easy to
+ * resolve, then synced, then local-only, then unreadable; alphabetical within each group.
+ * Optional `heldGroups` keeps recently toggled rows in place until a bulk toggle or re-open.
+ */
+export function sortControlCenterSyncEntries<Entry extends ControlCenterSyncListEntry>(
+  entries: ReadonlyArray<Entry>,
+  heldGroups: ReadonlyMap<string, ControlCenterProjectSyncState> = new Map(),
+): Entry[] {
+  const groupOf = (entry: Entry) => heldGroups.get(entry.key) ?? entry.state;
+  return entries.toSorted(
+    (left, right) =>
+      GROUP_RANK[groupOf(left)] - GROUP_RANK[groupOf(right)] ||
+      left.title.localeCompare(right.title, undefined, { sensitivity: "base" }) ||
+      left.workspaceRoot.localeCompare(right.workspaceRoot) ||
+      (left.environmentLabel ?? "").localeCompare(right.environmentLabel ?? ""),
+  );
+}
+
+export function filterControlCenterSyncEntries<Entry extends ControlCenterSyncListEntry>(
+  entries: ReadonlyArray<Entry>,
+  query: string,
+): Entry[] {
+  const normalized = normalizeSearchText(query);
+  if (normalized.length === 0) return [...entries];
+  const tokens = normalized.split(" ");
+  return entries.filter((entry) => {
+    const fields = [
+      normalizeSearchText(entry.title),
+      normalizeSearchText(entry.workspaceRoot),
+      ...(entry.environmentLabel ? [normalizeSearchText(entry.environmentLabel)] : []),
+    ];
+    return tokens.every((token) => fields.some((field) => field.includes(token)));
+  });
+}
+
+/** Bulk toggle target for Control center settings: sync all unless every editable project is synced. */
+export function nextControlCenterBulkSync<Entry extends ControlCenterSyncListEntry>(
+  entries: ReadonlyArray<Entry>,
+): {
+  readonly allSynced: boolean;
+  readonly targetSync: ControlCenterProjectSync;
+  readonly affected: Entry[];
+} {
+  const actionable = entries.filter((entry) => entry.editable && entry.state !== "unreadable");
+  const allSynced = actionable.length > 0 && actionable.every((entry) => entry.state === "synced");
+  const targetSync: ControlCenterProjectSync = allSynced ? "local-only" : "synced";
+  return {
+    allSynced,
+    targetSync,
+    affected: actionable.filter((entry) => entry.state !== targetSync),
+  };
 }

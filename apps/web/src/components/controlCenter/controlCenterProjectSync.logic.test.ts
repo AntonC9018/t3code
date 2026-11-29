@@ -14,7 +14,12 @@ import {
   controlCenterFolderTarget,
   controlCenterMemberLabels,
   type ControlCenterProjectSyncState,
+  type ControlCenterSyncListEntry,
   controlCenterSyncSelection,
+  filterControlCenterSyncEntries,
+  isControlCenterHostEnabled,
+  nextControlCenterBulkSync,
+  sortControlCenterSyncEntries,
 } from "./controlCenterProjectSync.logic";
 
 const unreadable = new ControlCenterProjectsError({
@@ -177,5 +182,93 @@ describe("controlCenterSyncSelection", () => {
     expect(controlCenterSyncSelection("project-settings")).toBeUndefined();
     expect(controlCenterSyncSelection(null)).toBeUndefined();
     expect(controlCenterSyncSelection(CONTROL_CENTER_SYNC_MENU_IDS.synced)).toBe("synced");
+  });
+});
+
+describe("isControlCenterHostEnabled", () => {
+  it("is true for enabled hosts and unreadable files, false when disabled or loading", () => {
+    expect(isControlCenterHostEnabled(undefined)).toBe(false);
+    expect(isControlCenterHostEnabled({ enabled: false, projects: {} })).toBe(false);
+    expect(isControlCenterHostEnabled({ enabled: true, projects: {} })).toBe(true);
+    expect(isControlCenterHostEnabled(unreadable)).toBe(true);
+  });
+});
+
+describe("Control center settings list helpers", () => {
+  const entry = (
+    key: string,
+    title: string,
+    state: ControlCenterProjectSyncState,
+    overrides: Partial<ControlCenterSyncListEntry> = {},
+  ): ControlCenterSyncListEntry => ({
+    key,
+    title,
+    workspaceRoot: `/work/${title}`,
+    environmentLabel: null,
+    state,
+    editable: true,
+    ...overrides,
+  });
+
+  it("orders undecided first, then synced, local-only, and unreadable, holding toggled placements", () => {
+    const entries = [
+      entry("l", "zeta", "local-only"),
+      entry("s", "beta", "synced"),
+      entry("u", "alpha", "undecided"),
+      entry("e", "broken", "unreadable"),
+    ];
+    expect(sortControlCenterSyncEntries(entries).map((item) => item.key)).toEqual([
+      "u",
+      "s",
+      "l",
+      "e",
+    ]);
+    expect(
+      sortControlCenterSyncEntries(
+        entries.map((item) => (item.key === "l" ? { ...item, state: "synced" } : item)),
+        new Map([["l", "local-only"]]),
+      ).map((item) => item.key),
+    ).toEqual(["u", "s", "l", "e"]);
+  });
+
+  it("filters across title, path, and environment label", () => {
+    const entries = [
+      entry("a", "api", "synced", { environmentLabel: "Server" }),
+      entry("b", "web", "local-only", {
+        workspaceRoot: "/srv/frontend",
+        environmentLabel: "Laptop",
+      }),
+    ];
+    expect(filterControlCenterSyncEntries(entries, "frontend").map((item) => item.key)).toEqual([
+      "b",
+    ]);
+    expect(filterControlCenterSyncEntries(entries, "server api").map((item) => item.key)).toEqual([
+      "a",
+    ]);
+    expect(filterControlCenterSyncEntries(entries, "").map((item) => item.key)).toEqual(["a", "b"]);
+  });
+
+  it("picks enable-all until every editable readable project is synced, then disable-all", () => {
+    const mixed = [
+      entry("a", "alpha", "synced"),
+      entry("b", "beta", "undecided"),
+      entry("c", "gamma", "local-only", { editable: false }),
+      entry("d", "delta", "unreadable"),
+    ];
+    expect(nextControlCenterBulkSync(mixed)).toMatchObject({
+      allSynced: false,
+      targetSync: "synced",
+      affected: [mixed[1]],
+    });
+    const allEditableSynced = [
+      entry("a", "alpha", "synced"),
+      entry("b", "beta", "synced"),
+      entry("c", "gamma", "local-only", { editable: false }),
+    ];
+    expect(nextControlCenterBulkSync(allEditableSynced)).toMatchObject({
+      allSynced: true,
+      targetSync: "local-only",
+      affected: [allEditableSynced[0], allEditableSynced[1]],
+    });
   });
 });

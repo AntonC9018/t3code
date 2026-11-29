@@ -11,6 +11,7 @@ import { useEnvironments, usePrimaryEnvironmentId } from "~/state/environments";
 import { usePeerLinkHosts } from "~/state/peerLinks";
 import { useEnvironmentQuery } from "~/state/query";
 import { useEnvironmentScope } from "~/state/session";
+import { useControlCenterEnvironmentsState } from "../controlCenter/ControlCenterProjectSync";
 import { isWslSettingsRowVisible } from "./ConnectionsSettings.logic";
 import { isProviderSettingsEnvironmentAvailable } from "./ProviderSettingsPanel.logic";
 import {
@@ -24,6 +25,11 @@ export function useHasSecretProvidersEnvironment() {
   return environments.some((environment) =>
     hasFeatureFlag(environment.serverConfig, "secretProviders"),
   );
+}
+
+/** Any environment whose host enables control-center project sync; gates the page, nav and search. */
+export function useHasControlCenterEnvironment() {
+  return useControlCenterEnvironmentsState().enabled;
 }
 
 export function useAvailableSettingsSearchItems() {
@@ -58,6 +64,7 @@ export function useAvailableSettingsSearchItems() {
         environment.serverConfig.managedPolicy?.limits?.providers?.allowedDrivers === undefined,
     ) === true;
   const hasSecretProvidersEnvironment = useHasSecretProvidersEnvironment();
+  const hasControlCenterEnvironment = useHasControlCenterEnvironment();
   const hasThreadAutoSettlement =
     getThreadAutoSettlementSearchAvailability(environments).eligibleEnvironmentIds.length > 0;
   const primaryEnvironmentId = usePrimaryEnvironmentId();
@@ -93,5 +100,6 @@ export function useAvailableSettingsSearchItems() {
     hasTextGeneratorsEnvironment,
     hasPrimaryEnvironment: primaryEnvironmentId !== null,
     hasSecretProvidersEnvironment,
+    hasControlCenterEnvironment,
   });
 }

@@ -17,6 +17,7 @@ import { useEffect, useEffectEvent } from "react";
 import { cn } from "../../lib/utils";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { controlCenterProjects } from "../../state/controlCenterProjects";
+import { useEnvironments } from "../../state/environments";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsRow } from "../settings/settingsLayout";
 import { Button } from "../ui/button";
@@ -31,6 +32,7 @@ import {
   controlCenterMemberLabels,
   controlCenterProjectSyncState,
   controlCenterSyncSelection,
+  isControlCenterHostEnabled,
   type ControlCenterHostProjects,
 } from "./controlCenterProjectSync.logic";
 
@@ -78,7 +80,43 @@ const folderMarkAtom = Atom.family((key: string) => {
 const canEdit = (environmentId: EnvironmentId) =>
   appAtomRegistry.get(controlCenterProjects.setProjectSync.permissionAtom(environmentId));
 
-function useRecordSync() {
+const controlCenterEnvironmentsAtom = Atom.family((key: string) => {
+  const ids: ReadonlyArray<EnvironmentId> = JSON.parse(key);
+  return Atom.make((get) => {
+    let allLoaded = true;
+    let enabled = false;
+    for (const environmentId of ids) {
+      const result = get(controlCenterProjects.projectsOf(environmentId));
+      if (result._tag === "Initial") allLoaded = false;
+      if (isControlCenterHostEnabled(controlCenterHostProjects(result))) {
+        enabled = true;
+      }
+    }
+    return { enabled, allLoaded };
+  });
+});
+
+/** Tracks whether any environment enables control-center sync, and whether all have reported. */
+export function useControlCenterEnvironmentsState() {
+  const { isReady, environments } = useEnvironments();
+  const ids = environments.map((environment) => environment.environmentId).toSorted();
+  const state = useAtomValue(controlCenterEnvironmentsAtom(JSON.stringify(ids)));
+  return {
+    enabled: state.enabled,
+    allReported: isReady && state.allLoaded,
+  };
+}
+
+/** Re-reads control-center sync choices for the given environments when not already loading. */
+export function refreshControlCenterHosts(environmentIds: Iterable<EnvironmentId>) {
+  for (const environmentId of new Set(environmentIds)) {
+    const atom = controlCenterProjects.projectsOf(environmentId);
+    const current = appAtomRegistry.get(atom);
+    if (current._tag !== "Initial" && !current.waiting) appAtomRegistry.refresh(atom);
+  }
+}
+
+export function useRecordControlCenterSync() {
   const gt = useGT();
   const resolve = useMessages();
   const setProjectSync = useAtomCommand(controlCenterProjects.setProjectSync, {
@@ -109,7 +147,7 @@ export function useControlCenterProjectSyncMenu<Folder extends ProjectFolder>(
   openProjectSettings: (folder: Folder) => void,
 ) {
   const resolve = useMessages();
-  const record = useRecordSync();
+  const record = useRecordControlCenterSync();
   return {
     /** Snapshots the folder's target when opening the menu so clicks act on what was shown. */
     prepare: (folder: Folder) => {
@@ -196,7 +234,7 @@ function ControlCenterProjectSyncRow({
   const editable = useAtomValue(
     controlCenterProjects.setProjectSync.permissionAtom(project.environmentId),
   );
-  const record = useRecordSync();
+  const record = useRecordControlCenterSync();
   if (state === null) return null;
   if (state === "unreadable") {
     return (
@@ -284,11 +322,7 @@ export function ControlCenterProjectSyncSettings({
   const candidates = syncableProjects(projects);
   const labels = controlCenterMemberLabels(candidates);
   const refreshHosts = useEffectEvent(() => {
-    for (const environmentId of new Set(candidates.map((project) => project.environmentId))) {
-      const atom = controlCenterProjects.projectsOf(environmentId);
-      const current = appAtomRegistry.get(atom);
-      if (current._tag !== "Initial" && !current.waiting) appAtomRegistry.refresh(atom);
-    }
+    refreshControlCenterHosts(candidates.map((project) => project.environmentId));
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- other tools edit the host's file, so opening Project settings re-reads it
   useEffect(() => refreshHosts(), []);

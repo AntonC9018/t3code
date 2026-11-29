@@ -291,3 +291,63 @@ it("shows an error toast when recording a sync choice fails", async () => {
     .element(page.getByText(`Control center projects: failed to write ${path}.`))
     .toBeVisible();
 });
+
+it("manages every project's sync toggle from the Control center settings page", async () => {
+  const betaId = ProjectId.make("project-beta");
+  const gammaId = ProjectId.make("project-gamma");
+  using _environment = installFakeEnvironment([thread()], {
+    extraProjects: [
+      { id: betaId, title: "beta" },
+      { id: gammaId, title: "gamma" },
+    ],
+  });
+  using projectsFile = installProjectsFile({
+    [WORKSPACE_ROOT]: "synced",
+    "/workspace/beta": "local-only",
+  });
+  await using _app = await renderApp();
+
+  await expect
+    .poll(() =>
+      appAtomRegistry.get(controlCenterProjects.setProjectSync.permissionAtom(ENVIRONMENT_ID)),
+    )
+    .toBe(true);
+  await openFolderMenu();
+  await userEvent.click(page.getByRole("menuitem", { name: "Project settings" }));
+
+  const navItem = page.getByRole("button", { name: "Control center" });
+  await expect.element(navItem).toBeVisible();
+  await userEvent.click(navItem);
+
+  const renderSwitch = page.getByRole("switch", { name: "Sync render to control center" });
+  const betaSwitch = page.getByRole("switch", { name: "Sync beta to control center" });
+  const gammaSwitch = page.getByRole("switch", { name: "Sync gamma to control center" });
+  await expect.element(renderSwitch).toBeChecked();
+  await expect.element(betaSwitch).not.toBeChecked();
+  await expect.element(gammaSwitch).not.toBeChecked();
+
+  // Turn beta on individually.
+  await userEvent.click(betaSwitch);
+  await expect
+    .poll(() => projectsFile.recorded)
+    .toEqual([{ workspaceRoot: "/workspace/beta", sync: "synced" }]);
+  await expect.element(betaSwitch).toBeChecked();
+
+  // Keep undecided gamma local-only explicitly.
+  await userEvent.click(page.getByRole("button", { name: "Keep gamma local-only" }));
+  await expect
+    .poll(() => projectsFile.recorded)
+    .toEqual([
+      { workspaceRoot: "/workspace/beta", sync: "synced" },
+      { workspaceRoot: "/workspace/gamma", sync: "local-only" },
+    ]);
+
+  // Bulk enable all syncs gamma, then bulk disable all turns all three local-only.
+  await userEvent.click(page.getByRole("button", { name: "Enable all" }));
+  await expect.element(gammaSwitch).toBeChecked();
+  await expect.element(page.getByRole("button", { name: "Disable all" })).toBeVisible();
+  await userEvent.click(page.getByRole("button", { name: "Disable all" }));
+  await expect.element(renderSwitch).not.toBeChecked();
+  await expect.element(betaSwitch).not.toBeChecked();
+  await expect.element(gammaSwitch).not.toBeChecked();
+});
