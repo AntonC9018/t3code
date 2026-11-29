@@ -8,7 +8,7 @@ export const Route = createFileRoute("/_chat/settings/control-center")({
 });
 
 function ControlCenterSettingsRoute() {
-  const { enabled, allReported } = useControlCenterEnvironmentsState();
-  if (!enabled && allReported) return <Navigate to="/settings/general" replace />;
+  const { enabled, allConfirmedDisabled } = useControlCenterEnvironmentsState();
+  if (!enabled && allConfirmedDisabled) return <Navigate to="/settings/general" replace />;
   return <ControlCenterSettingsPanel />;
 }

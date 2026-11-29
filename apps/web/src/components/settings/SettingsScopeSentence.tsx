@@ -57,6 +57,7 @@ export const SETTINGS_DEVICE_ONLY_PATHS: ReadonlySet<string> = new Set([
   "/settings/connections",
   // Access picks its environment on the page itself.
   "/settings/access",
+  // Control center lists projects across every enabled host at once.
   "/settings/control-center",
   "/settings/about",
 ]);

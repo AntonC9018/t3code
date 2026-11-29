@@ -15,6 +15,8 @@ import {
   controlCenterMemberLabels,
   type ControlCenterProjectSyncState,
   type ControlCenterSyncListEntry,
+  controlCenterEnvironmentLabels,
+  controlCenterSyncEntryGroup,
   controlCenterSyncSelection,
   filterControlCenterSyncEntries,
   isControlCenterHostEnabled,
@@ -212,9 +214,9 @@ describe("Control center settings list helpers", () => {
 
   it("orders undecided first, then synced, local-only, and unreadable, holding toggled placements", () => {
     const entries = [
-      entry("l", "zeta", "local-only"),
+      entry("l", "alpha", "local-only"),
       entry("s", "beta", "synced"),
-      entry("u", "alpha", "undecided"),
+      entry("u", "gamma", "undecided"),
       entry("e", "broken", "unreadable"),
     ];
     expect(sortControlCenterSyncEntries(entries).map((item) => item.key)).toEqual([
@@ -223,12 +225,36 @@ describe("Control center settings list helpers", () => {
       "l",
       "e",
     ]);
+    // After toggling "alpha" from local-only -> synced, unheld sorting moves it before "beta".
+    const afterToggle = entries.map((item) =>
+      item.key === "l" ? { ...item, state: "synced" as const } : item,
+    );
+    expect(sortControlCenterSyncEntries(afterToggle).map((item) => item.key)).toEqual([
+      "u",
+      "l",
+      "s",
+      "e",
+    ]);
+    // With a held placement for "l", it stays in its original local-only slot.
     expect(
-      sortControlCenterSyncEntries(
-        entries.map((item) => (item.key === "l" ? { ...item, state: "synced" } : item)),
-        new Map([["l", "local-only"]]),
-      ).map((item) => item.key),
+      sortControlCenterSyncEntries(afterToggle, new Map([["l", "local-only"]])).map(
+        (item) => item.key,
+      ),
     ).toEqual(["u", "s", "l", "e"]);
+    expect(controlCenterSyncEntryGroup(afterToggle[0]!, new Map([["l", "local-only"]]))).toBe(
+      "local-only",
+    );
+  });
+
+  it("disambiguates colliding environment labels with environment ids", () => {
+    const labels = controlCenterEnvironmentLabels([
+      { environmentId: "env-a", label: "Laptop" },
+      { environmentId: "env-b", label: "Laptop" },
+      { environmentId: "env-c", label: "Server" },
+    ]);
+    expect(labels.get("env-a")).toBe("Laptop (env-a)");
+    expect(labels.get("env-b")).toBe("Laptop (env-b)");
+    expect(labels.get("env-c")).toBe("Server");
   });
 
   it("filters across title, path, and environment label", () => {
@@ -248,25 +274,30 @@ describe("Control center settings list helpers", () => {
     expect(filterControlCenterSyncEntries(entries, "").map((item) => item.key)).toEqual(["a", "b"]);
   });
 
-  it("picks enable-all until every editable readable project is synced, then disable-all", () => {
-    const mixed = [
+  it("syncs only undecided projects when present, disables all when all editable are synced, and never overwrites explicit local-only choices", () => {
+    const withUndecided = [
       entry("a", "alpha", "synced"),
       entry("b", "beta", "undecided"),
-      entry("c", "gamma", "local-only", { editable: false }),
-      entry("d", "delta", "unreadable"),
+      entry("c", "gamma", "local-only"),
+      entry("d", "delta", "undecided", { editable: false }),
+      entry("e", "epsilon", "unreadable"),
     ];
-    expect(nextControlCenterBulkSync(mixed)).toMatchObject({
-      allSynced: false,
+    expect(nextControlCenterBulkSync(withUndecided)).toEqual({
+      kind: "sync-undecided",
       targetSync: "synced",
-      affected: [mixed[1]],
+      affected: [withUndecided[1]],
     });
+
+    const mixedDecided = [entry("a", "alpha", "synced"), entry("c", "gamma", "local-only")];
+    expect(nextControlCenterBulkSync(mixedDecided)).toBeNull();
+
     const allEditableSynced = [
       entry("a", "alpha", "synced"),
       entry("b", "beta", "synced"),
       entry("c", "gamma", "local-only", { editable: false }),
     ];
-    expect(nextControlCenterBulkSync(allEditableSynced)).toMatchObject({
-      allSynced: true,
+    expect(nextControlCenterBulkSync(allEditableSynced)).toEqual({
+      kind: "disable-all",
       targetSync: "local-only",
       affected: [allEditableSynced[0], allEditableSynced[1]],
     });

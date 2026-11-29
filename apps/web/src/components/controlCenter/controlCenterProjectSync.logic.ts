@@ -207,6 +207,32 @@ export interface ControlCenterSyncListEntry {
   readonly editable: boolean;
 }
 
+/** Group an entry belongs to, respecting held placements so toggled rows do not jump. */
+export function controlCenterSyncEntryGroup(
+  entry: Pick<ControlCenterSyncListEntry, "key" | "state">,
+  heldGroups: ReadonlyMap<string, ControlCenterProjectSyncState> = new Map(),
+): ControlCenterProjectSyncState {
+  return heldGroups.get(entry.key) ?? entry.state;
+}
+
+/** Disambiguates colliding environment labels by appending the environment id. */
+export function controlCenterEnvironmentLabels(
+  environments: ReadonlyArray<{ readonly environmentId: string; readonly label: string }>,
+): Map<string, string> {
+  const counts = new Map<string, number>();
+  for (const environment of environments) {
+    counts.set(environment.label, (counts.get(environment.label) ?? 0) + 1);
+  }
+  return new Map(
+    environments.map((environment) => [
+      environment.environmentId,
+      (counts.get(environment.label) ?? 0) > 1
+        ? `${environment.label} (${environment.environmentId})`
+        : environment.label,
+    ]),
+  );
+}
+
 /**
  * Orders projects for the Control center settings list: undecided first so they are easy to
  * resolve, then synced, then local-only, then unreadable; alphabetical within each group.
@@ -216,10 +242,10 @@ export function sortControlCenterSyncEntries<Entry extends ControlCenterSyncList
   entries: ReadonlyArray<Entry>,
   heldGroups: ReadonlyMap<string, ControlCenterProjectSyncState> = new Map(),
 ): Entry[] {
-  const groupOf = (entry: Entry) => heldGroups.get(entry.key) ?? entry.state;
   return entries.toSorted(
     (left, right) =>
-      GROUP_RANK[groupOf(left)] - GROUP_RANK[groupOf(right)] ||
+      GROUP_RANK[controlCenterSyncEntryGroup(left, heldGroups)] -
+        GROUP_RANK[controlCenterSyncEntryGroup(right, heldGroups)] ||
       left.title.localeCompare(right.title, undefined, { sensitivity: "base" }) ||
       left.workspaceRoot.localeCompare(right.workspaceRoot) ||
       (left.environmentLabel ?? "").localeCompare(right.environmentLabel ?? ""),
@@ -243,20 +269,29 @@ export function filterControlCenterSyncEntries<Entry extends ControlCenterSyncLi
   });
 }
 
-/** Bulk toggle target for Control center settings: sync all unless every editable project is synced. */
+/** Syncs undecided projects when any exist, disables all when all are synced, and never overwrites local-only. */
 export function nextControlCenterBulkSync<Entry extends ControlCenterSyncListEntry>(
   entries: ReadonlyArray<Entry>,
-): {
-  readonly allSynced: boolean;
-  readonly targetSync: ControlCenterProjectSync;
-  readonly affected: Entry[];
-} {
+):
+  | {
+      readonly kind: "sync-undecided";
+      readonly targetSync: "synced";
+      readonly affected: Entry[];
+    }
+  | {
+      readonly kind: "disable-all";
+      readonly targetSync: "local-only";
+      readonly affected: Entry[];
+    }
+  | null {
   const actionable = entries.filter((entry) => entry.editable && entry.state !== "unreadable");
-  const allSynced = actionable.length > 0 && actionable.every((entry) => entry.state === "synced");
-  const targetSync: ControlCenterProjectSync = allSynced ? "local-only" : "synced";
-  return {
-    allSynced,
-    targetSync,
-    affected: actionable.filter((entry) => entry.state !== targetSync),
-  };
+  if (actionable.length === 0) return null;
+  const undecided = actionable.filter((entry) => entry.state === "undecided");
+  if (undecided.length > 0) {
+    return { kind: "sync-undecided", targetSync: "synced", affected: undecided };
+  }
+  if (actionable.every((entry) => entry.state === "synced")) {
+    return { kind: "disable-all", targetSync: "local-only", affected: actionable };
+  }
+  return null;
 }

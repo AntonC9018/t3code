@@ -2716,9 +2716,21 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 projectRef.projectId === thread.projectId,
             ),
           ) ?? null;
-        const syncMenu = threadProjectGroup
-          ? controlCenterSyncMenu.prepare(threadProjectGroup)
-          : null;
+        const threadProject =
+          threadProjectGroup?.memberProjects.find(
+            (project) =>
+              project.environmentId === threadRef.environmentId && project.id === thread.projectId,
+          ) ?? null;
+        const syncMenu =
+          threadProjectGroup && threadProject
+            ? controlCenterSyncMenu.prepare(threadProjectGroup, {
+                members: [threadProject],
+                settingsTarget: {
+                  environmentId: threadRef.environmentId,
+                  projectId: thread.projectId,
+                },
+              })
+            : null;
         const baseItems = buildThreadActionMenuItems({
           canOperate: readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope),
           branch: thread.branch ?? null,

@@ -326,27 +326,36 @@ it("manages every project's sync toggle from the Control center settings page", 
   await expect.element(betaSwitch).not.toBeChecked();
   await expect.element(gammaSwitch).not.toBeChecked();
 
-  // Turn beta on individually.
+  // Sync undecided gamma via bulk action (leaving explicit local-only beta untouched).
+  await userEvent.click(page.getByRole("button", { name: "Sync all undecided (1)" }));
+  await expect
+    .poll(() => projectsFile.recorded)
+    .toEqual([{ workspaceRoot: "/workspace/gamma", sync: "synced" }]);
+  await expect.element(gammaSwitch).toBeChecked();
+  await expect.element(betaSwitch).not.toBeChecked();
+
+  // Turn beta on individually; now all three are synced so "Disable all" appears.
   await userEvent.click(betaSwitch);
   await expect
     .poll(() => projectsFile.recorded)
-    .toEqual([{ workspaceRoot: "/workspace/beta", sync: "synced" }]);
+    .toEqual([
+      { workspaceRoot: "/workspace/gamma", sync: "synced" },
+      { workspaceRoot: "/workspace/beta", sync: "synced" },
+    ]);
   await expect.element(betaSwitch).toBeChecked();
 
-  // Keep undecided gamma local-only explicitly.
-  await userEvent.click(page.getByRole("button", { name: "Keep gamma local-only" }));
+  const disableAll = page.getByRole("button", { name: "Disable all" });
+  await expect.element(disableAll).toBeVisible();
+  await userEvent.click(disableAll);
   await expect
-    .poll(() => projectsFile.recorded)
-    .toEqual([
-      { workspaceRoot: "/workspace/beta", sync: "synced" },
-      { workspaceRoot: "/workspace/gamma", sync: "local-only" },
-    ]);
-
-  // Bulk enable all syncs gamma, then bulk disable all turns all three local-only.
-  await userEvent.click(page.getByRole("button", { name: "Enable all" }));
-  await expect.element(gammaSwitch).toBeChecked();
-  await expect.element(page.getByRole("button", { name: "Disable all" })).toBeVisible();
-  await userEvent.click(page.getByRole("button", { name: "Disable all" }));
+    .poll(() =>
+      projectsFile.recorded
+        .slice(2)
+        .map((item) => item.workspaceRoot)
+        .toSorted(),
+    )
+    .toEqual(["/workspace/beta", "/workspace/gamma", WORKSPACE_ROOT]);
+  expect(projectsFile.recorded.slice(2).every((item) => item.sync === "local-only")).toBe(true);
   await expect.element(renderSwitch).not.toBeChecked();
   await expect.element(betaSwitch).not.toBeChecked();
   await expect.element(gammaSwitch).not.toBeChecked();

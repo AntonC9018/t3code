@@ -9,7 +9,7 @@ import {
 import { Atom } from "effect/reactivity";
 import { T, useGT } from "gt-react";
 import { CircleDashedIcon, TriangleAlertIcon } from "lucide-react";
-import { memo, useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useId, useState } from "react";
 
 import { cn } from "../../lib/utils";
 import { controlCenterProjects } from "../../state/controlCenterProjects";
@@ -18,11 +18,15 @@ import { useEnvironments } from "../../state/environments";
 import { ProjectFavicon } from "../ProjectFavicon";
 import {
   refreshControlCenterHosts,
+  useControlCenterEnvironmentsState,
   useRecordControlCenterSync,
+  useRecordControlCenterSyncBatch,
 } from "../controlCenter/ControlCenterProjectSync";
 import {
+  controlCenterEnvironmentLabels,
   controlCenterHostProjects,
   controlCenterProjectSyncState,
+  controlCenterSyncEntryGroup,
   filterControlCenterSyncEntries,
   isControlCenterHostEnabled,
   nextControlCenterBulkSync,
@@ -45,6 +49,7 @@ interface HostSyncSnapshot {
 
 interface ControlCenterSyncRowEntry extends ControlCenterSyncListEntry {
   readonly project: EnvironmentProject;
+  readonly hostLabel: string | null;
 }
 
 const hostsSnapshotAtom = Atom.family((key: string) => {
@@ -64,27 +69,32 @@ const hostsSnapshotAtom = Atom.family((key: string) => {
 export function ControlCenterSettingsPanel() {
   const gt = useGT();
   const setting = useSearchableSetting();
+  const groupHeadingIdPrefix = useId();
   const { environments } = useEnvironments();
+  const { isLoading } = useControlCenterEnvironmentsState();
   const projects = useProjects();
   const record = useRecordControlCenterSync();
+  const recordBatch = useRecordControlCenterSyncBatch();
 
   const environmentIds = environments.map((environment) => environment.environmentId).toSorted();
-  const snapshots = useAtomValue(hostsSnapshotAtom(JSON.stringify(environmentIds)));
+  const environmentIdsKey = JSON.stringify(environmentIds);
+  const snapshots = useAtomValue(hostsSnapshotAtom(environmentIdsKey));
 
-  const refreshHosts = useEffectEvent(() => {
-    refreshControlCenterHosts(environmentIds);
+  const refreshHosts = useEffectEvent((idsKey: string) => {
+    const ids: ReadonlyArray<EnvironmentId> = JSON.parse(idsKey);
+    if (ids.length > 0) refreshControlCenterHosts(ids);
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- other tools edit the host's file, so opening Control center settings re-reads it
-  useEffect(() => refreshHosts(), []);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- other tools edit the host's file, so opening Control center settings re-reads it once environments are known
+  useEffect(() => {
+    refreshHosts(environmentIdsKey);
+  }, [environmentIdsKey]);
 
   const [filter, setFilter] = useState("");
   const [heldGroups, setHeldGroups] = useState<ReadonlyMap<string, ControlCenterProjectSyncState>>(
     () => new Map(),
   );
 
-  const labelByEnvironmentId = new Map(
-    environments.map((environment) => [environment.environmentId, environment.label] as const),
-  );
+  const labelByEnvironmentId = controlCenterEnvironmentLabels(environments);
   const enabledEnvironmentIds = environmentIds.filter((environmentId) =>
     isControlCenterHostEnabled(snapshots.get(environmentId)?.host),
   );
@@ -112,14 +122,14 @@ export function ControlCenterSettingsPanel() {
     const snapshot = snapshots.get(project.environmentId);
     const state = controlCenterProjectSyncState(snapshot?.host, project.workspaceRoot);
     if (state === null) continue;
+    const hostLabel = labelByEnvironmentId.get(project.environmentId) ?? null;
     rawEntries.push({
-      key: `${project.environmentId}:${project.workspaceRoot}`,
+      key: `${project.environmentId}:${project.id}`,
       project,
       title: project.title,
       workspaceRoot: project.workspaceRoot,
-      environmentLabel: showEnvironmentLabels
-        ? (labelByEnvironmentId.get(project.environmentId) ?? null)
-        : null,
+      environmentLabel: showEnvironmentLabels ? hostLabel : null,
+      hostLabel,
       state,
       editable: snapshot?.editable ?? false,
     });
@@ -132,8 +142,7 @@ export function ControlCenterSettingsPanel() {
 
   const syncedCount = rawEntries.filter((entry) => entry.state === "synced").length;
   const undecidedCount = rawEntries.filter((entry) => entry.state === "undecided").length;
-  const bulk = nextControlCenterBulkSync(rawEntries);
-  const hasActionable = rawEntries.some((entry) => entry.editable && entry.state !== "unreadable");
+  const bulk = nextControlCenterBulkSync(visibleEntries);
 
   const handleSetSync = (entry: ControlCenterSyncRowEntry, sync: ControlCenterProjectSync) => {
     if (!entry.editable || entry.state === "unreadable" || entry.state === sync) return;
@@ -144,14 +153,14 @@ export function ControlCenterSettingsPanel() {
   };
 
   const handleBulkToggle = () => {
-    if (bulk.affected.length === 0) return;
+    if (bulk === null || bulk.affected.length === 0) return;
     setHeldGroups(new Map());
-    for (const entry of bulk.affected) {
-      record(entry.project, bulk.targetSync);
-    }
+    recordBatch(
+      bulk.affected.map((entry) => entry.project),
+      bulk.targetSync,
+    );
   };
 
-  const groupOf = (entry: ControlCenterSyncRowEntry) => heldGroups.get(entry.key) ?? entry.state;
   const groupHeading = (group: ControlCenterProjectSyncState) => {
     switch (group) {
       case "undecided":
@@ -164,6 +173,49 @@ export function ControlCenterSettingsPanel() {
         return gt("File unreadable", { $context: "control center sync group heading" });
     }
   };
+
+  const groupedVisibleEntries: Array<{
+    readonly group: ControlCenterProjectSyncState;
+    readonly entries: ControlCenterSyncRowEntry[];
+  }> = [];
+  for (const entry of visibleEntries) {
+    const group = controlCenterSyncEntryGroup(entry, heldGroups);
+    const last = groupedVisibleEntries.at(-1);
+    if (last && last.group === group) {
+      last.entries.push(entry);
+    } else {
+      groupedVisibleEntries.push({ group, entries: [entry] });
+    }
+  }
+
+  const bulkLabel =
+    bulk === null
+      ? null
+      : bulk.kind === "sync-undecided"
+        ? gt("Sync all undecided ({count})", { count: bulk.affected.length })
+        : isFiltering
+          ? gt("Disable matching ({count})", { count: bulk.affected.length })
+          : gt("Disable all");
+
+  const summaryText =
+    syncedCount > 0 && undecidedCount > 0
+      ? gt(
+          "{count, plural, one {{count} project} other {{count} projects}} · {synced} synced · {undecided} undecided",
+          { count: rawEntries.length, synced: syncedCount, undecided: undecidedCount },
+        )
+      : syncedCount > 0
+        ? gt("{count, plural, one {{count} project} other {{count} projects}} · {synced} synced", {
+            count: rawEntries.length,
+            synced: syncedCount,
+          })
+        : undecidedCount > 0
+          ? gt(
+              "{count, plural, one {{count} project} other {{count} projects}} · {undecided} undecided",
+              { count: rawEntries.length, undecided: undecidedCount },
+            )
+          : gt("{count, plural, one {{count} project} other {{count} projects}}", {
+              count: rawEntries.length,
+            });
 
   return (
     <SettingsPageContainer>
@@ -184,12 +236,18 @@ export function ControlCenterSettingsPanel() {
             >
               <TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
               <span>
-                {label !== null ? `${label}: ` : ""}
-                {error.path !== undefined
-                  ? gt("Its host can't read {path}. Fix or empty the file to choose here.", {
+                {label !== null && error.path !== undefined
+                  ? gt("{host} can't read {path}. Fix or empty the file to choose here.", {
+                      host: label,
                       path: error.path,
                     })
-                  : gt("Its host can't read its control center projects file.")}
+                  : label !== null
+                    ? gt("{host} can't read its control center projects file.", { host: label })
+                    : error.path !== undefined
+                      ? gt("Its host can't read {path}. Fix or empty the file to choose here.", {
+                          path: error.path,
+                        })
+                      : gt("Its host can't read its control center projects file.")}
               </span>
             </div>
           ))}
@@ -219,30 +277,12 @@ export function ControlCenterSettingsPanel() {
               />
             ) : null}
             <div className="flex items-center gap-2">
-              {hasActionable ? (
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="ghost-muted"
-                  disabled={bulk.affected.length === 0}
-                  onClick={handleBulkToggle}
-                >
-                  {bulk.allSynced ? gt("Disable all") : gt("Enable all")}
+              {bulkLabel !== null ? (
+                <Button type="button" size="xs" variant="ghost-muted" onClick={handleBulkToggle}>
+                  {bulkLabel}
                 </Button>
               ) : null}
-              <span className="text-xs text-muted-foreground">
-                {gt("{count, plural, one {{count} project} other {{count} projects}}", {
-                  count: rawEntries.length,
-                })}
-                {syncedCount > 0
-                  ? ` · ${gt("{count, plural, other {{count} synced}}", { count: syncedCount })}`
-                  : ""}
-                {undecidedCount > 0
-                  ? ` · ${gt("{count, plural, other {{count} undecided}}", {
-                      count: undecidedCount,
-                    })}`
-                  : ""}
-              </span>
+              <span className="text-xs text-muted-foreground">{summaryText}</span>
             </div>
           </div>
 
@@ -251,26 +291,31 @@ export function ControlCenterSettingsPanel() {
               <p className="px-2 py-2 text-xs text-muted-foreground">
                 {isFiltering
                   ? gt("No projects match.")
-                  : gt("No projects on a control-center-enabled host yet.")}
+                  : isLoading
+                    ? gt("Loading projects…")
+                    : gt("No projects on a control-center-enabled host yet.")}
               </p>
             ) : null}
-            {visibleEntries.map((entry, index) => {
-              const group = groupOf(entry);
-              const previous = visibleEntries[index - 1];
-              const startsGroup = previous === undefined || groupOf(previous) !== group;
+            {groupedVisibleEntries.map(({ group, entries }, groupIndex) => {
+              const headingId = `${groupHeadingIdPrefix}-${group}`;
               return (
-                <div key={entry.key}>
-                  {startsGroup ? (
-                    <div
-                      className={cn(
-                        "px-2 pb-1.5 text-2xs text-muted-foreground",
-                        index === 0 ? "pt-1" : "pt-5",
-                      )}
-                    >
-                      {groupHeading(group)}
-                    </div>
-                  ) : null}
-                  <ControlCenterSyncProjectRow entry={entry} onSetSync={handleSetSync} />
+                <div key={group} role="group" aria-labelledby={headingId}>
+                  <div
+                    id={headingId}
+                    className={cn(
+                      "px-2 pb-1.5 text-2xs text-muted-foreground",
+                      groupIndex === 0 ? "pt-1" : "pt-5",
+                    )}
+                  >
+                    {groupHeading(group)}
+                  </div>
+                  {entries.map((entry) => (
+                    <ControlCenterSyncProjectRow
+                      key={entry.key}
+                      entry={entry}
+                      onSetSync={handleSetSync}
+                    />
+                  ))}
                 </div>
               );
             })}
@@ -281,7 +326,7 @@ export function ControlCenterSettingsPanel() {
   );
 }
 
-const ControlCenterSyncProjectRow = memo(function ControlCenterSyncProjectRow({
+function ControlCenterSyncProjectRow({
   entry,
   onSetSync,
 }: {
@@ -297,30 +342,50 @@ const ControlCenterSyncProjectRow = memo(function ControlCenterSyncProjectRow({
   const switchTooltip = isUnreadable
     ? gt("Control center projects file unreadable")
     : !entry.editable
-      ? gt("This connection lacks permission to change settings on the selected environment.")
+      ? entry.hostLabel !== null
+        ? gt("This connection lacks permission to change settings on {host}.", {
+            host: entry.hostLabel,
+          })
+        : gt("This connection lacks permission to change settings on this host.")
       : isSynced
         ? gt("Synced to control center")
         : isUndecided
           ? gt("Undecided. Turn on to sync to control center.")
           : gt("Kept local-only on its host.");
 
-  const projectLabel = entry.environmentLabel
-    ? `${entry.title} (${entry.environmentLabel})`
-    : entry.title;
+  const switchAriaLabel =
+    entry.environmentLabel !== null
+      ? gt("Sync {project} on {host} to control center", {
+          project: entry.title,
+          host: entry.environmentLabel,
+        })
+      : gt("Sync {project} to control center", { project: entry.title });
+
+  const keepLocalAriaLabel =
+    entry.environmentLabel !== null
+      ? gt("Keep local-only: {project} on {host}", {
+          project: entry.title,
+          host: entry.environmentLabel,
+        })
+      : gt("Keep local-only: {project}", { project: entry.title });
 
   return (
     <div
       data-control-center-project={entry.workspaceRoot}
-      className={cn(
-        "grid h-8 grid-cols-[1rem_minmax(0,1fr)_auto_auto] items-center gap-2 rounded-md px-2 transition-colors hover:bg-muted/30",
-        isMuted && "opacity-60",
-      )}
+      className="grid h-8 grid-cols-[1rem_minmax(0,1fr)_auto_auto] items-center gap-2 rounded-md px-2 transition-colors hover:bg-muted/30"
     >
-      <ProjectFavicon project={entry.project} className="size-4 shrink-0" />
+      <span className={cn("flex shrink-0 items-center", isMuted && "opacity-60")}>
+        <ProjectFavicon project={entry.project} className="size-4 shrink-0" />
+      </span>
       <Tooltip>
         <TooltipTrigger
           render={
-            <span tabIndex={0} className="flex min-w-0 items-baseline gap-2 overflow-hidden" />
+            <span
+              className={cn(
+                "flex min-w-0 items-baseline gap-2 overflow-hidden",
+                isMuted && "opacity-60",
+              )}
+            />
           }
         >
           <span
@@ -357,7 +422,7 @@ const ControlCenterSyncProjectRow = memo(function ControlCenterSyncProjectRow({
               size="xs"
               variant="ghost-muted"
               disabled={!entry.editable}
-              aria-label={gt("Keep {project} local-only", { project: projectLabel })}
+              aria-label={keepLocalAriaLabel}
               onClick={() => onSetSync(entry, "local-only")}
             >
               <T>Keep local-only</T>
@@ -373,11 +438,11 @@ const ControlCenterSyncProjectRow = memo(function ControlCenterSyncProjectRow({
             checked={isSynced}
             disabled={!entry.editable || isUnreadable}
             onCheckedChange={(checked) => onSetSync(entry, checked ? "synced" : "local-only")}
-            aria-label={gt("Sync {project} to control center", { project: projectLabel })}
+            aria-label={switchAriaLabel}
           />
         </TooltipTrigger>
         <TooltipPopup side="top">{switchTooltip}</TooltipPopup>
       </Tooltip>
     </div>
   );
-});
+}

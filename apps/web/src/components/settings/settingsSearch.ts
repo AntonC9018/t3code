@@ -189,7 +189,7 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
 /** Sidebar groups; conditional pages show only when some environment enables them. */
 export function settingsNavGroups(
   hasSecretProvidersEnvironment: boolean,
-  hasControlCenterEnvironment = false,
+  hasControlCenterEnvironment: boolean,
 ) {
   return ALL_SETTINGS_NAV_GROUPS.map((group) => ({
     ...group,

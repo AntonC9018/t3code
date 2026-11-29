@@ -83,27 +83,38 @@ const canEdit = (environmentId: EnvironmentId) =>
 const controlCenterEnvironmentsAtom = Atom.family((key: string) => {
   const ids: ReadonlyArray<EnvironmentId> = JSON.parse(key);
   return Atom.make((get) => {
-    let allLoaded = true;
+    let isLoading = false;
+    let allConfirmedDisabled = true;
     let enabled = false;
     for (const environmentId of ids) {
       const result = get(controlCenterProjects.projectsOf(environmentId));
-      if (result._tag === "Initial") allLoaded = false;
-      if (isControlCenterHostEnabled(controlCenterHostProjects(result))) {
+      if (result._tag === "Initial") {
+        isLoading = true;
+        allConfirmedDisabled = false;
+        continue;
+      }
+      const host = controlCenterHostProjects(result);
+      if (isControlCenterHostEnabled(host)) {
         enabled = true;
+        allConfirmedDisabled = false;
+      } else if (result._tag !== "Success") {
+        // Offline or transport failure: do not treat as confirmed disabled.
+        allConfirmedDisabled = false;
       }
     }
-    return { enabled, allLoaded };
+    return { enabled, allConfirmedDisabled, isLoading };
   });
 });
 
-/** Tracks whether any environment enables control-center sync, and whether all have reported. */
+/** Tracks whether any environment enables control-center sync, and whether all confirmed disabled. */
 export function useControlCenterEnvironmentsState() {
   const { isReady, environments } = useEnvironments();
   const ids = environments.map((environment) => environment.environmentId).toSorted();
   const state = useAtomValue(controlCenterEnvironmentsAtom(JSON.stringify(ids)));
   return {
     enabled: state.enabled,
-    allReported: isReady && state.allLoaded,
+    allConfirmedDisabled: isReady && state.allConfirmedDisabled,
+    isLoading: !isReady || state.isLoading,
   };
 }
 
@@ -122,20 +133,63 @@ export function useRecordControlCenterSync() {
   const setProjectSync = useAtomCommand(controlCenterProjects.setProjectSync, {
     reportFailure: false,
   });
+  const showFailure = (error: unknown) => {
+    toastManager.add(
+      stackedThreadToast({
+        type: "error",
+        title: gt("Synced to control center"),
+        description:
+          thrownErrorMessage(error, resolve) ??
+          (error instanceof Error ? error.message : gt("An error occurred.")),
+      }),
+    );
+  };
   return (project: ProjectLocation, sync: ControlCenterProjectSync) => {
     void setProjectSync({
       environmentId: project.environmentId,
       input: { workspaceRoot: project.workspaceRoot, sync },
     }).then((result) => {
       if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
-      const error = squashAtomCommandFailure(result);
+      showFailure(squashAtomCommandFailure(result));
+    });
+  };
+}
+
+/** Records sync choices for multiple projects, combining any failures into a single error toast. */
+export function useRecordControlCenterSyncBatch() {
+  const gt = useGT();
+  const resolve = useMessages();
+  const setProjectSync = useAtomCommand(controlCenterProjects.setProjectSync, {
+    reportFailure: false,
+  });
+  return (projects: ReadonlyArray<ProjectLocation>, sync: ControlCenterProjectSync) => {
+    void Promise.all(
+      projects.map((project) =>
+        setProjectSync({
+          environmentId: project.environmentId,
+          input: { workspaceRoot: project.workspaceRoot, sync },
+        }),
+      ),
+    ).then((results) => {
+      const failures = results.flatMap((result) =>
+        result._tag === "Failure" && !isAtomCommandInterrupted(result) ? [result] : [],
+      );
+      if (failures.length === 0) return;
+      const firstError = squashAtomCommandFailure(failures[0]!);
+      const firstMessage =
+        thrownErrorMessage(firstError, resolve) ??
+        (firstError instanceof Error ? firstError.message : gt("An error occurred."));
       toastManager.add(
         stackedThreadToast({
           type: "error",
           title: gt("Synced to control center"),
           description:
-            thrownErrorMessage(error, resolve) ??
-            (error instanceof Error ? error.message : gt("An error occurred.")),
+            failures.length === 1
+              ? firstMessage
+              : gt("{count} projects failed to update. {error}", {
+                  count: failures.length,
+                  error: firstMessage,
+                }),
         }),
       );
     });
@@ -143,15 +197,21 @@ export function useRecordControlCenterSync() {
 }
 
 /** A folder context menu's control-center items, and what a click on one does. */
-export function useControlCenterProjectSyncMenu<Folder extends ProjectFolder>(
-  openProjectSettings: (folder: Folder) => void,
+export function useControlCenterProjectSyncMenu<Folder extends ProjectFolder, Target = undefined>(
+  openProjectSettings: (folder: Folder, target?: Target) => void,
 ) {
   const resolve = useMessages();
   const record = useRecordControlCenterSync();
   return {
     /** Snapshots the folder's target when opening the menu so clicks act on what was shown. */
-    prepare: (folder: Folder) => {
-      const members = membersOf(folder.memberProjects, readHostProjects);
+    prepare: (
+      folder: Folder,
+      options?: {
+        readonly members?: ReadonlyArray<ProjectLocation>;
+        readonly settingsTarget?: Target;
+      },
+    ) => {
+      const members = membersOf(options?.members ?? folder.memberProjects, readHostProjects);
       const target = controlCenterFolderTarget(members);
       return {
         items: controlCenterFolderMenuItems(
@@ -164,7 +224,7 @@ export function useControlCenterProjectSyncMenu<Folder extends ProjectFolder>(
           const selection = controlCenterSyncSelection(itemId);
           if (selection === undefined) return false;
           if (selection === "settings" || target === "settings") {
-            openProjectSettings(folder);
+            openProjectSettings(folder, options?.settingsTarget);
             return true;
           }
           if (target !== null) record(target.project, selection);
