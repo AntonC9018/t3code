@@ -1665,6 +1665,7 @@ describe("PreviewManager", () => {
 
   const makeAttachingGuest = (id: number) => {
     const listeners = new Map<string, () => void>();
+    const navigationListeners = new Map<string, Array<(event: unknown) => void>>();
     const attach = vi.fn();
     const detach = vi.fn();
     const sendCommand = vi.fn<(method: string, params?: unknown) => Promise<unknown>>(
@@ -1688,7 +1689,9 @@ describe("PreviewManager", () => {
       setZoomFactor: vi.fn(),
       setAudioMuted: vi.fn(),
       isCurrentlyAudible: () => false,
-      on: vi.fn(),
+      on: (event: string, listener: (event: unknown) => void) => {
+        navigationListeners.set(event, [...(navigationListeners.get(event) ?? []), listener]);
+      },
       off: vi.fn(),
       once: (event: string, listener: () => void) => {
         listeners.set(event, listener);
@@ -1723,6 +1726,11 @@ describe("PreviewManager", () => {
       detach,
       sendCommand,
       chromiumDetach,
+      navigate: (url: string, event = "did-start-navigation") => {
+        for (const listener of navigationListeners.get(event) ?? []) {
+          listener({ url, isMainFrame: true, isSameDocument: false });
+        }
+      },
       destroy: () => {
         destroyed = true;
         listeners.get("destroyed")?.();
@@ -1743,6 +1751,31 @@ describe("PreviewManager", () => {
         guest.chromiumDetach();
         yield* Effect.yieldNow;
         yield* Effect.yieldNow;
+        expect(guest.attach).toHaveBeenCalledTimes(2);
+      }),
+    ),
+  );
+
+  effectIt.effect("releases the debugger while Google sign-in is open", () =>
+    withManager((manager) =>
+      Effect.gen(function* () {
+        const guest = makeAttachingGuest(50);
+        fromId.mockReturnValue(guest.wc);
+        yield* manager.prepareWebview(guest.wc);
+        yield* manager.createTab("tab_google_sign_in");
+        yield* manager.registerWebview("tab_google_sign_in", 50);
+        yield* Effect.yieldNow;
+        expect(guest.attach).toHaveBeenCalledTimes(1);
+
+        guest.navigate("https://accounts.google.com/v3/signin", "did-redirect-navigation");
+        yield* Effect.yieldNow;
+        expect(guest.detach).toHaveBeenCalledTimes(1);
+
+        guest.navigate("https://accounts.google.com/v3/signin/challenge");
+        guest.navigate("https://example.com/callback");
+        yield* Effect.yieldNow;
+        yield* Effect.yieldNow;
+        expect(guest.detach).toHaveBeenCalledTimes(1);
         expect(guest.attach).toHaveBeenCalledTimes(2);
       }),
     ),
