@@ -149,15 +149,6 @@ const PICTURE_IN_PICTURE_MIN_WIDTH = 240;
 const PICTURE_IN_PICTURE_MIN_HEIGHT = 160;
 const PICTURE_IN_PICTURE_ASPECT_RATIO_EPSILON = 0.002;
 const MAX_ARTIFACT_SITE_SLUG_LENGTH = 80;
-// Google refuses sign-in ("This browser or app may not be secure") in a page with a debugger attached.
-const DEBUGGER_REFUSING_ORIGINS: ReadonlySet<string> = new Set(["https://accounts.google.com"]);
-const refusesDebugger = (rawUrl: string): boolean => {
-  try {
-    return DEBUGGER_REFUSING_ORIGINS.has(new URL(rawUrl).origin);
-  } catch {
-    return false;
-  }
-};
 const requestRecordingCaptureExpression = (tabId: string): string =>
   `globalThis[${JSON.stringify(DESKTOP_PREVIEW_RECORDING_CAPTURE_TRIGGER)}]?.(${JSON.stringify(tabId)}) === true`;
 const DEFAULT_ANNOTATION_THEME: DesktopPreviewAnnotationTheme = {
@@ -665,8 +656,6 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
   const tabLifecycleGenerations = new Map<string, number>();
   // A guest can fail its first load before registerWebview installs its tab listeners.
   const guestLoadFailures = new Map<number, PreviewAutomationLoadError>();
-  /** Guests whose debugger is released while their page refuses one. */
-  const debuggerRefusingGuests = new Set<number>();
 
   const attempt = <A>(errorContext: PreviewOperationContext, evaluate: () => A) =>
     Effect.try({
@@ -2153,12 +2142,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     yield* rendererHistory.register(wc, { surface: "preview" });
     const webContentsId = wc.id;
     wc.on("did-start-navigation", (event) => {
-      if (!event.isMainFrame || event.isSameDocument) return;
-      guestLoadFailures.delete(webContentsId);
-      runFork(syncDebuggerRefusal(wc, event.url));
-    });
-    wc.on("did-redirect-navigation", (event) => {
-      if (event.isMainFrame) runFork(syncDebuggerRefusal(wc, event.url));
+      if (event.isMainFrame && !event.isSameDocument) guestLoadFailures.delete(webContentsId);
     });
     wc.on("did-fail-load", (_event, code, description, validatedUrl, isMainFrame) => {
       if (code === -3 || !isMainFrame) return;
@@ -2170,7 +2154,6 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     });
     wc.once("destroyed", () => {
       guestLoadFailures.delete(webContentsId);
-      debuggerRefusingGuests.delete(webContentsId);
       runFork(
         Effect.gen(function* () {
           yield* hideDestroyedGuest(webContentsId);
@@ -2633,7 +2616,6 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
   // overwritten with a stale snapshot.
   const restoreControlSession = Effect.fn("PreviewManager.restoreControlSession")(
     function* (tabId: string, wc: Electron.WebContents) {
-      if (debuggerRefusingGuests.has(wc.id)) return;
       const beforeAttach = (yield* SynchronizedRef.get(tabsRef)).get(tabId);
       if (beforeAttach?.webContentsId !== wc.id) return;
       const control = yield* ensureControlSession(wc);
@@ -2674,22 +2656,6 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
       }
     },
     (effect, _tabId, _wc) => effect.pipe(Effect.ignore),
-  );
-
-  // Released like DevTools releases it: the agent loses the tab until it leaves the refusing page.
-  const syncDebuggerRefusal = Effect.fn("PreviewManager.syncDebuggerRefusal")(
-    function* (wc: Electron.WebContents, url: string) {
-      if (refusesDebugger(url)) {
-        if (debuggerRefusingGuests.has(wc.id)) return;
-        debuggerRefusingGuests.add(wc.id);
-        yield* detachControlSession(wc.id);
-        return;
-      }
-      if (!debuggerRefusingGuests.delete(wc.id) || wc.isDestroyed()) return;
-      const tabId = yield* tabIdForWebContents(wc.id);
-      if (tabId !== null) yield* restoreControlSession(tabId, wc);
-    },
-    (sync) => Effect.ignore(sync),
   );
 
   // Only the session that saw the detach is replaced: by the time the event is
