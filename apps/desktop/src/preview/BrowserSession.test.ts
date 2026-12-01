@@ -344,6 +344,20 @@ describe("BrowserSession", () => {
           },
         );
         assert.deepStrictEqual(response, {});
+        // Google refuses sign-in to an engine posing as Chrome, so it gets Electron's own.
+        listener(
+          {
+            url: "https://accounts.google.com/v3/signin/identifier",
+            resourceType: "mainFrame",
+            requestHeaders: { Accept: "text/html", "user-agent": chromeUserAgent },
+          },
+          (next: unknown) => {
+            response = next;
+          },
+        );
+        assert.deepStrictEqual(response, {
+          requestHeaders: { Accept: "text/html", "User-Agent": nativeUserAgent },
+        });
       }
     }).pipe(Effect.provide(layer)),
   );

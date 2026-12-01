@@ -108,6 +108,27 @@ const isPotentiallyTrustworthy = (rawUrl: string): boolean => {
   }
 };
 
+// Google refuses sign-in ("This browser or app may not be secure") from an engine that claims to be
+// Chrome without being it, yet accepts Electron's honest User-Agent.
+const HONEST_USER_AGENT_ORIGINS: ReadonlySet<string> = new Set(["https://accounts.google.com"]);
+const wantsHonestUserAgent = (rawUrl: string): boolean => {
+  try {
+    return HONEST_USER_AGENT_ORIGINS.has(new URL(rawUrl).origin);
+  } catch {
+    return false;
+  }
+};
+
+const withUserAgent = (
+  requestHeaders: Record<string, string>,
+  userAgent: string,
+): Record<string, string> => {
+  const headers = Object.fromEntries(
+    Object.entries(requestHeaders).filter(([name]) => name.toLowerCase() !== "user-agent"),
+  );
+  return { ...headers, "User-Agent": userAgent };
+};
+
 const MAX_PROMPT_URL_LENGTH = 300;
 
 const truncateForPrompt = (text: string): string =>
@@ -703,6 +724,9 @@ export const make = Effect.gen(function* BrowserSessionMake() {
     return `${prefix}${namespace === "profile" ? PROFILE_PARTITION_MARKER : ""}${Hex.encode(digest).slice(0, 20)}`;
   });
 
+  // Electron's own User-Agent, captured before the first preview session replaces the fallback.
+  let nativeUserAgent: string | undefined;
+
   const getSession = Effect.fn("BrowserSession.getSession")(function* (
     scope = "shared",
     persistent = true,
@@ -718,10 +742,11 @@ export const make = Effect.gen(function* BrowserSessionMake() {
           // Sites refuse the app and Electron tokens. Workers read only the app-wide fallback, and a
           // page whose workers disagree with it fails Turnstile (600010), so a session override can't
           // do this. The app window's session follows the fallback too, so it is pinned first.
-          const nativeUserAgent = app.userAgentFallback;
-          const previewUserAgent = chromeUserAgent(nativeUserAgent, process.versions.chrome);
-          if (previewUserAgent !== nativeUserAgent) {
-            session.defaultSession.setUserAgent(nativeUserAgent);
+          nativeUserAgent ??= app.userAgentFallback;
+          const honestUserAgent = nativeUserAgent;
+          const previewUserAgent = chromeUserAgent(honestUserAgent, process.versions.chrome);
+          if (app.userAgentFallback !== previewUserAgent) {
+            session.defaultSession.setUserAgent(honestUserAgent);
             app.userAgentFallback = previewUserAgent;
           }
           const browserSession = session.fromPartition(partition);
@@ -938,6 +963,10 @@ export const make = Effect.gen(function* BrowserSessionMake() {
           browserSession.webRequest.onBeforeSendHeaders(
             { urls: ["http://*/*", "https://*/*"] },
             ({ url, resourceType, requestHeaders }, callback) => {
+              if (wantsHonestUserAgent(url)) {
+                callback({ requestHeaders: withUserAgent(requestHeaders, honestUserAgent) });
+                return;
+              }
               callback(
                 (resourceType === "mainFrame" || resourceType === "subFrame") &&
                   !Object.keys(requestHeaders).some((name) => name.toLowerCase() === "sec-ch-ua") &&
