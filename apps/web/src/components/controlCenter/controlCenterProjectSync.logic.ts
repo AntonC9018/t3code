@@ -101,7 +101,9 @@ export function controlCenterFolderMenuItems<Project>(
       label: resolve(msg("Control center sync…")),
       separatorBefore: true,
       ...(mark === "unreadable"
-        ? { detail: resolve(msg("File unreadable", { $context: "control center projects file" })) }
+        ? {
+            detail: resolve(msg({ context: "control center projects file" })`File unreadable`),
+          }
         : mark === "undecided"
           ? { detail: resolve(undecidedDetail) }
           : {}),
@@ -109,7 +111,7 @@ export function controlCenterFolderMenuItems<Project>(
   ];
 }
 
-const undecidedDetail = msg("Undecided", { $context: "control center sync not chosen yet" });
+const undecidedDetail = msg({ context: "control center sync not chosen yet" })`Undecided`;
 
 /**
  * A checkbox for "synced"; clearing it records "local-only". An undecided project shows it clear

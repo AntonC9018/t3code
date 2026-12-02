@@ -7,7 +7,7 @@ import {
   type EnvironmentId,
 } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
-import { T, useGT } from "gt-react";
+import { part, plural, T, useGT } from "gt-react";
 import { CircleDashedIcon, TriangleAlertIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useId, useState } from "react";
 
@@ -164,13 +164,13 @@ export function ControlCenterSettingsPanel() {
   const groupHeading = (group: ControlCenterProjectSyncState) => {
     switch (group) {
       case "undecided":
-        return gt("Undecided", { $context: "control center sync group heading" });
+        return gt({ context: "control center sync group heading" })`Undecided`;
       case "synced":
-        return gt("Synced", { $context: "control center sync group heading" });
+        return gt({ context: "control center sync group heading" })`Synced`;
       case "local-only":
-        return gt("Local-only", { $context: "control center sync group heading" });
+        return gt({ context: "control center sync group heading" })`Local-only`;
       case "unreadable":
-        return gt("File unreadable", { $context: "control center sync group heading" });
+        return gt({ context: "control center sync group heading" })`File unreadable`;
     }
   };
 
@@ -192,30 +192,20 @@ export function ControlCenterSettingsPanel() {
     bulk === null
       ? null
       : bulk.kind === "sync-undecided"
-        ? gt("Sync all undecided ({count})", { count: bulk.affected.length })
+        ? gt`Sync all undecided (${{ count: bulk.affected.length }})`
         : isFiltering
-          ? gt("Disable matching ({count})", { count: bulk.affected.length })
-          : gt("Disable all");
+          ? gt`Disable matching (${{ count: bulk.affected.length }})`
+          : gt`Disable all`;
 
+  const count = rawEntries.length;
   const summaryText =
     syncedCount > 0 && undecidedCount > 0
-      ? gt(
-          "{count, plural, one {{count} project} other {{count} projects}} · {synced} synced · {undecided} undecided",
-          { count: rawEntries.length, synced: syncedCount, undecided: undecidedCount },
-        )
+      ? gt`${plural({ count }, { one: part`${{ count }} project`, other: part`${{ count }} projects` })} · ${{ synced: syncedCount }} synced · ${{ undecided: undecidedCount }} undecided`
       : syncedCount > 0
-        ? gt("{count, plural, one {{count} project} other {{count} projects}} · {synced} synced", {
-            count: rawEntries.length,
-            synced: syncedCount,
-          })
+        ? gt`${plural({ count }, { one: part`${{ count }} project`, other: part`${{ count }} projects` })} · ${{ synced: syncedCount }} synced`
         : undecidedCount > 0
-          ? gt(
-              "{count, plural, one {{count} project} other {{count} projects}} · {undecided} undecided",
-              { count: rawEntries.length, undecided: undecidedCount },
-            )
-          : gt("{count, plural, one {{count} project} other {{count} projects}}", {
-              count: rawEntries.length,
-            });
+          ? gt`${plural({ count }, { one: part`${{ count }} project`, other: part`${{ count }} projects` })} · ${{ undecided: undecidedCount }} undecided`
+          : gt`${plural({ count }, { one: part`${{ count }} project`, other: part`${{ count }} projects` })}`;
 
   return (
     <SettingsPageContainer>
@@ -237,17 +227,12 @@ export function ControlCenterSettingsPanel() {
               <TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
               <span>
                 {label !== null && error.path !== undefined
-                  ? gt("{host} can't read {path}. Fix or empty the file to choose here.", {
-                      host: label,
-                      path: error.path,
-                    })
+                  ? gt`${{ host: label }} can't read ${{ path: error.path }}. Fix or empty the file to choose here.`
                   : label !== null
-                    ? gt("{host} can't read its control center projects file.", { host: label })
+                    ? gt`${{ host: label }} can't read its control center projects file.`
                     : error.path !== undefined
-                      ? gt("Its host can't read {path}. Fix or empty the file to choose here.", {
-                          path: error.path,
-                        })
-                      : gt("Its host can't read its control center projects file.")}
+                      ? gt`Its host can't read ${{ path: error.path }}. Fix or empty the file to choose here.`
+                      : gt`Its host can't read its control center projects file.`}
               </span>
             </div>
           ))}
@@ -269,11 +254,11 @@ export function ControlCenterSettingsPanel() {
                   event.stopPropagation();
                   setFilter("");
                 }}
-                placeholder={gt("Filter projects")}
+                placeholder={gt`Filter projects`}
                 size="sm"
                 className="w-56 max-w-full"
                 spellCheck={false}
-                aria-label={gt("Filter projects")}
+                aria-label={gt`Filter projects`}
               />
             ) : null}
             <div className="flex items-center gap-2">
@@ -290,10 +275,10 @@ export function ControlCenterSettingsPanel() {
             {visibleEntries.length === 0 ? (
               <p className="px-2 py-2 text-xs text-muted-foreground">
                 {isFiltering
-                  ? gt("No projects match.")
+                  ? gt`No projects match.`
                   : isLoading
-                    ? gt("Loading projects…")
-                    : gt("No projects on a control-center-enabled host yet.")}
+                    ? gt`Loading projects…`
+                    : gt`No projects on a control-center-enabled host yet.`}
               </p>
             ) : null}
             {groupedVisibleEntries.map(({ group, entries }, groupIndex) => {
@@ -340,34 +325,26 @@ function ControlCenterSyncProjectRow({
   const isMuted = entry.state === "local-only" || isUnreadable;
 
   const switchTooltip = isUnreadable
-    ? gt("Control center projects file unreadable")
+    ? gt`Control center projects file unreadable`
     : !entry.editable
       ? entry.hostLabel !== null
-        ? gt("This connection lacks permission to change settings on {host}.", {
-            host: entry.hostLabel,
-          })
-        : gt("This connection lacks permission to change settings on this host.")
+        ? gt`This connection lacks permission to change settings on ${{ host: entry.hostLabel }}.`
+        : gt`This connection lacks permission to change settings on this host.`
       : isSynced
-        ? gt("Synced to control center")
+        ? gt`Synced to control center`
         : isUndecided
-          ? gt("Undecided. Turn on to sync to control center.")
-          : gt("Kept local-only on its host.");
+          ? gt`Undecided. Turn on to sync to control center.`
+          : gt`Kept local-only on its host.`;
 
   const switchAriaLabel =
     entry.environmentLabel !== null
-      ? gt("Sync {project} on {host} to control center", {
-          project: entry.title,
-          host: entry.environmentLabel,
-        })
-      : gt("Sync {project} to control center", { project: entry.title });
+      ? gt`Sync ${{ project: entry.title }} on ${{ host: entry.environmentLabel }} to control center`
+      : gt`Sync ${{ project: entry.title }} to control center`;
 
   const keepLocalAriaLabel =
     entry.environmentLabel !== null
-      ? gt("Keep local-only: {project} on {host}", {
-          project: entry.title,
-          host: entry.environmentLabel,
-        })
-      : gt("Keep local-only: {project}", { project: entry.title });
+      ? gt`Keep local-only: ${{ project: entry.title }} on ${{ host: entry.environmentLabel }}`
+      : gt`Keep local-only: ${{ project: entry.title }}`;
 
   return (
     <div

@@ -176,7 +176,7 @@ function RecentChatsDialog(props: {
     const descriptionParts: string[] = [];
     if (entry.projectTitle !== null) descriptionParts.push(entry.projectTitle);
     if (entry.key === props.currentThreadKey) {
-      descriptionParts.push(gt("Current chat"));
+      descriptionParts.push(gt`Current chat`);
     } else if (showEnvironmentLabels && entry.environmentLabel !== null) {
       descriptionParts.push(entry.environmentLabel);
     }
@@ -198,7 +198,7 @@ function RecentChatsDialog(props: {
       },
     };
   });
-  const recentChatsLabel = gt("Recent chats");
+  const recentChatsLabel = gt`Recent chats`;
   const groups: CommandPaletteGroup[] =
     items.length === 0 ? [] : [{ value: "recent-chats", label: recentChatsLabel, items }];
   const resultRows = buildCommandPaletteRows(groups);
@@ -215,8 +215,8 @@ function RecentChatsDialog(props: {
     void item.run().catch((error: unknown) => {
       toastManager.add({
         type: "error",
-        title: gt("Could not open chat"),
-        description: error instanceof Error ? error.message : gt("An unexpected error occurred."),
+        title: gt`Could not open chat`,
+        description: error instanceof Error ? error.message : gt`An unexpected error occurred.`,
       });
     });
   };
@@ -275,12 +275,12 @@ function RecentChatsDialog(props: {
       <CommandPaletteContent
         aria-label={recentChatsLabel}
         autoHighlight={false}
-        escapeLabel={gt("Close")}
+        escapeLabel={gt`Close`}
         footerActionLabel={
-          items.length > 0 ? gt("Open", { $context: "verb, opens a thread" }) : undefined
+          items.length > 0 ? gt({ context: "verb, opens a thread" })`Open` : undefined
         }
         inputProps={{
-          placeholder: gt("Search recent chats..."),
+          placeholder: gt`Search recent chats...`,
           onKeyDown: handleKeyDown,
         }}
         mode="none"
@@ -306,8 +306,8 @@ function RecentChatsDialog(props: {
           onExecuteItem={executeItem}
           emptyStateMessage={
             query.trim().length > 0
-              ? gt("No matching recent chats.")
-              : gt("No recently visited chats yet.")
+              ? gt`No matching recent chats.`
+              : gt`No recently visited chats yet.`
           }
         />
       </CommandPaletteContent>

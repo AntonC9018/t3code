@@ -130,10 +130,10 @@ export function CustomCompactionControls(props: {
     });
     toastManager.add(
       failure === null
-        ? { type: "success", title: gt("Context compacted") }
+        ? { type: "success", title: gt`Context compacted` }
         : failure.cancelled
-          ? { type: "info", title: gt("Compaction cancelled"), description: failure.message }
-          : { type: "error", title: gt("Could not compact context"), description: failure.message },
+          ? { type: "info", title: gt`Compaction cancelled`, description: failure.message }
+          : { type: "error", title: gt`Could not compact context`, description: failure.message },
     );
   };
   const cancel = async () => {
@@ -145,7 +145,7 @@ export function CustomCompactionControls(props: {
     if (result._tag === "Failure") {
       toastManager.add({
         type: "error",
-        title: gt("Could not cancel compaction"),
+        title: gt`Could not cancel compaction`,
         description: describeCustomCompactionFailure(squashAtomCommandFailure(result), m).message,
       });
     }
@@ -164,7 +164,7 @@ export function CustomCompactionControls(props: {
           lockedProvider={null}
           instanceEntries={entries}
           modelOptionsByInstance={modelOptions}
-          triggerAriaLabel={gt("Compaction model")}
+          triggerAriaLabel={gt`Compaction model`}
           disabled={busy}
           onInstanceModelChange={(instanceId, model) =>
             saveSelection(createModelSelection(instanceId, model))
@@ -186,7 +186,7 @@ export function CustomCompactionControls(props: {
       {busy ? (
         <div className="flex items-center gap-1.5">
           <div role="status" className="min-w-0 flex-1 text-xs text-muted-foreground">
-            {running ? describeCompactionProgress(running, messages) : gt("Compacting…")}
+            {running ? describeCompactionProgress(running, messages) : gt`Compacting…`}
           </div>
           {running && canCompact ? (
             <Button size="xs" variant="outline" onClick={() => void cancel()}>

@@ -17,13 +17,14 @@ export function PromptCacheIndicator(props: { cache: OrchestrationV2ThreadShell[
   });
   if (status.state === "unsupported" || status.state === "fresh") return null;
   const cold = status.state === "expired" || status.state === "unknown";
+  const minutes = Math.ceil((status.remainingMs ?? 0) / 60_000);
   return (
     <Text className={cold ? "text-xs text-error" : "text-xs text-foreground-muted"}>
       {cold
         ? status.state === "expired"
-          ? gt("Cache expired")
-          : gt("Cache unknown")
-        : gt("Cache ~{minutes}m", { minutes: Math.ceil((status.remainingMs ?? 0) / 60_000) })}
+          ? gt`Cache expired`
+          : gt`Cache unknown`
+        : gt`Cache ~${{ minutes }}m`}
     </Text>
   );
 }

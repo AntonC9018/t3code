@@ -108,12 +108,12 @@ export function ThreadCompactionMenu(props: {
     const error = squashAtomCommandFailure(failure);
     if (selection !== null && describeCustomCompactionFailure(error, m).cancelled) return;
     Dialog.alert(
-      gt("Could not compact context"),
+      gt`Could not compact context`,
       selection !== null
         ? describeCustomCompactionFailure(error, m).message
         : error instanceof Error
           ? error.message
-          : gt("Try again after the current work finishes."),
+          : gt`Try again after the current work finishes.`,
     );
   };
   const compactWithModel = async (selection: ModelSelection) => {
@@ -157,8 +157,8 @@ export function ThreadCompactionMenu(props: {
       });
       if (saved._tag === "Failure")
         Dialog.alert(
-          gt("Context compacted"),
-          gt("The compaction model preference could not be saved."),
+          gt`Context compacted`,
+          gt`The compaction model preference could not be saved.`,
         );
     }
   };
@@ -167,7 +167,7 @@ export function ThreadCompactionMenu(props: {
     pending.current = true;
     const label =
       selection === null
-        ? gt("Native compaction")
+        ? gt`Native compaction`
         : (options.find((option) => modelSelectionsEqual(option.selection, selection))?.label ??
           selection.model);
     setCompacting(label);
@@ -185,7 +185,7 @@ export function ThreadCompactionMenu(props: {
     });
     if (result._tag === "Failure")
       Dialog.alert(
-        gt("Could not cancel compaction"),
+        gt`Could not cancel compaction`,
         describeCustomCompactionFailure(squashAtomCommandFailure(result), m).message,
       );
   };
@@ -200,11 +200,9 @@ export function ThreadCompactionMenu(props: {
         shellCacheNeedsAcknowledgement(props.thread.promptCache)
       ) {
         Dialog.confirm({
-          title: gt("Compact with an uncached read?"),
-          message: gt(
-            "Claude's cache is expired or unknown. Native compaction may reread the full context. Choose another model below to avoid resuming Claude.",
-          ),
-          confirmText: gt("Compact anyway once"),
+          title: gt`Compact with an uncached read?`,
+          message: gt`Claude's cache is expired or unknown. Native compaction may reread the full context. Choose another model below to avoid resuming Claude.`,
+          confirmText: gt`Compact anyway once`,
           onConfirm: () => void run(null, true),
         });
       } else {
@@ -219,40 +217,40 @@ export function ThreadCompactionMenu(props: {
   return (
     <View>
       <Menu
-        accessibilityLabel={gt("Compact context")}
-        title={gt("Compact context")}
+        accessibilityLabel={gt`Compact context`}
+        title={gt`Compact context`}
         actions={[
           ...(running !== null && permitted
             ? [
                 {
                   id: "cancel",
-                  title: gt("Cancel compaction"),
+                  title: gt`Cancel compaction`,
                   attributes: { destructive: true },
                 },
               ]
             : []),
           {
             id: "native-section",
-            title: gt("Native compaction"),
+            title: gt`Native compaction`,
             displayInline: true,
             subactions: [
               {
                 id: "native",
-                title: gt("Compact with current model"),
+                title: gt`Compact with current model`,
                 attributes: { disabled: disabled || !nativeAvailable },
               },
             ],
           },
           {
             id: "custom-section",
-            title: gt("Compact with another model"),
+            title: gt`Compact with another model`,
             displayInline: true,
             subactions: [
               ...(rememberedOption
                 ? [
                     {
                       id: rememberedOption.key,
-                      title: gt("Use {model}", { model: rememberedOption.label }),
+                      title: gt`Use ${{ model: rememberedOption.label }}`,
                       attributes: { disabled },
                     },
                   ]
@@ -282,7 +280,7 @@ export function ThreadCompactionMenu(props: {
       >
         <ComposerInlineControl
           icon="arrow.down.right.and.arrow.up.left"
-          label={compacting || running ? gt("Compacting…") : gt("Compact context")}
+          label={compacting || running ? gt`Compacting…` : gt`Compact context`}
           iconOnly
           disabled={props.disabled || !permitted}
         />

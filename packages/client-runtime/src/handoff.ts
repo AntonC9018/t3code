@@ -13,8 +13,7 @@ import {
   getProviderOptionCurrentValue,
 } from "@t3tools/shared/model";
 
-import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import { mFallback, msg, type M } from "gt-i18n";
 
 import { isTransportConnectionErrorMessage } from "./errors/transport.ts";
 import { isReasoningSelect } from "./modelTraits.ts";
@@ -109,7 +108,7 @@ function latestRunModelBefore(
  */
 export function describeCustomCompactionFailure(
   cause: unknown,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): {
   readonly message: string;
   readonly connectionLost: boolean;
@@ -141,15 +140,14 @@ export function describeCustomCompactionFailure(
 
 export function describeCompactionProgress(
   progress: OrchestrationV2CompactionProgress,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): string {
   if (progress.totalParts === 0) return resolve(msg("Reading the conversation…"));
   const part = Math.min(progress.completedParts + 1, progress.totalParts);
+  const total = progress.totalParts;
   return progress.pass === 1
-    ? resolve(msg("Summarizing part {part} of {total}…", { part, total: progress.totalParts }))
-    : resolve(
-        msg("Merging summaries, part {part} of {total}…", { part, total: progress.totalParts }),
-      );
+    ? resolve(msg`Summarizing part ${{ part }} of ${{ total }}…`)
+    : resolve(msg`Merging summaries, part ${{ part }} of ${{ total }}…`);
 }
 
 export interface ModelSwitchChange {

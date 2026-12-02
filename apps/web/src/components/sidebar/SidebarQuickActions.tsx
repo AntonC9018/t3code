@@ -8,7 +8,7 @@ export function SidebarQuickActions() {
   const gt = useGT();
   const navigate = useNavigate();
   const { isMobile, setOpenMobile } = useSidebar();
-  const usageLabel = gt("Usage");
+  const usageLabel = gt`Usage`;
 
   return (
     <SidebarMenuItem>

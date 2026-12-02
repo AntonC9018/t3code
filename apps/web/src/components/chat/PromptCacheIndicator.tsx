@@ -22,11 +22,12 @@ export function PromptCacheIndicator(props: {
   const status = derivePromptCacheStatus({ ...props, nowMs });
   if (status.state === "unsupported" || status.state === "fresh") return null;
   const cold = status.state === "expired" || status.state === "unknown";
+  const minutes = Math.ceil((status.remainingMs ?? 0) / 60_000);
   const label = cold
     ? status.state === "unknown"
-      ? gt("Cache unknown")
-      : gt("Cache expired")
-    : gt("Cache ~{minutes}m", { minutes: Math.ceil((status.remainingMs ?? 0) / 60_000) });
+      ? gt`Cache unknown`
+      : gt`Cache expired`
+    : gt`Cache ~${{ minutes }}m`;
   return (
     <Tooltip>
       <TooltipTrigger

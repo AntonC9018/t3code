@@ -29,24 +29,18 @@ export function AgentColdCacheRow() {
       serverScoped
       settingKeys={["agentColdCachePolicy"]}
       {...searchableSetting("agent-cold-cache-policy")}
-      description={gt(
-        "What agent and scheduled-task messages do when a Claude thread's prompt cache is expired or unknown, since nobody is there to confirm an uncached read.",
-      )}
+      description={gt`What agent and scheduled-task messages do when a Claude thread's prompt cache is expired or unknown, since nobody is there to confirm an uncached read.`}
       status={
         !mixed && settings.agentColdCachePolicy === "compact"
           ? compactionModel === null
-            ? gt(
-                "No compaction model chosen yet. Compact a thread with another model once to choose it; until then these sends are blocked.",
-              )
-            : gt("Compacts with {model}, the model last chosen in the compaction menu.", {
-                model: compactionModel.model,
-              })
+            ? gt`No compaction model chosen yet. Compact a thread with another model once to choose it; until then these sends are blocked.`
+            : gt`Compacts with ${{ model: compactionModel.model }}, the model last chosen in the compaction menu.`
           : undefined
       }
       resetAction={
         mixed || settings.agentColdCachePolicy !== DEFAULT_SERVER_SETTINGS.agentColdCachePolicy ? (
           <SettingResetButton
-            ariaLabel={gt("Reset agent cold cache policy")}
+            ariaLabel={gt`Reset agent cold cache policy`}
             onClick={() =>
               updateSettings({ agentColdCachePolicy: DEFAULT_SERVER_SETTINGS.agentColdCachePolicy })
             }
@@ -61,10 +55,10 @@ export function AgentColdCacheRow() {
               updateSettings({ agentColdCachePolicy: value as AgentColdCachePolicy });
           }}
         >
-          <SelectTrigger size="sm" aria-label={gt("Agent sends to a cold Claude cache")}>
+          <SelectTrigger size="sm" aria-label={gt`Agent sends to a cold Claude cache`}>
             <SelectValue>
               {(value: AgentColdCachePolicy | null) =>
-                value === null ? gt("Mixed") : m(POLICIES[value])
+                value === null ? gt`Mixed` : m(POLICIES[value])
               }
             </SelectValue>
           </SelectTrigger>

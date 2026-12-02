@@ -137,10 +137,10 @@ export function useRecordControlCenterSync() {
     toastManager.add(
       stackedThreadToast({
         type: "error",
-        title: gt("Synced to control center"),
+        title: gt`Synced to control center`,
         description:
           thrownErrorMessage(error, resolve) ??
-          (error instanceof Error ? error.message : gt("An error occurred.")),
+          (error instanceof Error ? error.message : gt`An error occurred.`),
       }),
     );
   };
@@ -178,18 +178,15 @@ export function useRecordControlCenterSyncBatch() {
       const firstError = squashAtomCommandFailure(failures[0]!);
       const firstMessage =
         thrownErrorMessage(firstError, resolve) ??
-        (firstError instanceof Error ? firstError.message : gt("An error occurred."));
+        (firstError instanceof Error ? firstError.message : gt`An error occurred.`);
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt("Synced to control center"),
+          title: gt`Synced to control center`,
           description:
             failures.length === 1
               ? firstMessage
-              : gt("{count} projects failed to update. {error}", {
-                  count: failures.length,
-                  error: firstMessage,
-                }),
+              : gt`${{ count: failures.length }} projects failed to update. ${{ error: firstMessage }}`,
         }),
       );
     });
@@ -256,8 +253,8 @@ export function ControlCenterFolderMark({ folder }: { readonly folder: ProjectFo
   if (mark === null) return null;
   const label =
     mark === "unreadable"
-      ? gt("Control center projects file unreadable")
-      : gt("Control center sync undecided");
+      ? gt`Control center projects file unreadable`
+      : gt`Control center sync undecided`;
   const Icon = mark === "unreadable" ? TriangleAlertIcon : CircleDashedIcon;
   return (
     <Tooltip>
@@ -299,15 +296,13 @@ function ControlCenterProjectSyncRow({
   if (state === "unreadable") {
     return (
       <SettingsRow
-        title={gt("Synced to control center")}
+        title={gt`Synced to control center`}
         status={label}
         description={
           <span className="text-destructive">
             {isControlCenterProjectsError(host) && host.path !== undefined
-              ? gt("Its host can't read {path}. Fix or empty the file to choose here.", {
-                  path: host.path,
-                })
-              : gt("Its host can't read its control center projects file.")}
+              ? gt`Its host can't read ${{ path: host.path }}. Fix or empty the file to choose here.`
+              : gt`Its host can't read its control center projects file.`}
           </span>
         }
       />
@@ -321,9 +316,7 @@ function ControlCenterProjectSyncRow({
           variant="outline"
           disabled={!editable}
           aria-label={
-            label === null
-              ? gt("Keep local-only")
-              : gt("Keep {location} local-only", { location: label })
+            label === null ? gt`Keep local-only` : gt`Keep ${{ location: label }} local-only`
           }
           onClick={() => record(project, "local-only")}
         >
@@ -336,22 +329,22 @@ function ControlCenterProjectSyncRow({
         onCheckedChange={(checked) => record(project, checked ? "synced" : "local-only")}
         aria-label={
           label === null
-            ? gt("Synced to control center")
-            : gt("Sync {location} to control center", { location: label })
+            ? gt`Synced to control center`
+            : gt`Sync ${{ location: label }} to control center`
         }
       />
     </div>
   );
   return (
     <SettingsRow
-      title={gt("Synced to control center")}
+      title={gt`Synced to control center`}
       status={label}
       description={
         state === "undecided"
-          ? gt("Undecided. Its host backs it up to the control center only once it is synced.")
+          ? gt`Undecided. Its host backs it up to the control center only once it is synced.`
           : state === "synced"
-            ? gt("Its host backs it up to the control center.")
-            : gt("Kept local-only on its host.")
+            ? gt`Its host backs it up to the control center.`
+            : gt`Kept local-only on its host.`
       }
       control={
         editable ? (
@@ -362,9 +355,7 @@ function ControlCenterProjectSyncRow({
               {controls}
             </TooltipTrigger>
             <TooltipPopup side="top">
-              {gt(
-                "This connection lacks permission to change settings on the selected environment.",
-              )}
+              {gt`This connection lacks permission to change settings on the selected environment.`}
             </TooltipPopup>
           </Tooltip>
         )
