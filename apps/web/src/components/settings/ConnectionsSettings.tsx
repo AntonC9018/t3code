@@ -3,7 +3,7 @@ import { m as resolveMessage } from "~/i18n/messages";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import { SessionPermissions } from "./SessionPermissions";
 import { useSearch } from "@tanstack/react-router";
-import { ChevronRightIcon, EllipsisIcon } from "lucide-react";
+import { ChevronRightIcon, EllipsisIcon, PencilIcon } from "lucide-react";
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import { type ReactNode, useState } from "react";
 import { T, useGT, useMessages, Var, plural, part } from "gt-react";
@@ -48,10 +48,11 @@ import { LocalEnvironmentSetting } from "./LocalEnvironmentSetting";
 import { useSearchableSetting } from "./settingsSearch";
 import { ConnectDeviceApprovalSettings } from "./ConnectDeviceApprovalSettings";
 import { EnvironmentIconMenu } from "./EnvironmentIconPicker";
+import { RenameEnvironmentDialog } from "./RenameEnvironmentDialog";
 import { FoldedSettingsSection } from "./FoldedSettingsSection";
 import { EnvironmentsMap } from "./EnvironmentsMap";
 import { LinkedEnvironmentsSettings } from "./LinkedEnvironmentsSettings";
-import { addEnvironmentPrefillAtom } from "~/state/linkedThreadView";
+import { type AddEnvironmentPrefill, addEnvironmentPrefillAtom } from "~/state/linkedThreadView";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { usePeerLinkHosts } from "~/state/peerLinks";
@@ -80,7 +81,7 @@ import {
 } from "../ui/alert-dialog";
 import { Spinner } from "../ui/spinner";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
-import { Menu, MenuPopup, MenuTrigger } from "../ui/menu";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Switch } from "../ui/switch";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -283,6 +284,9 @@ function ConnectionsSettingsContent({
   });
   const primaryEnvironmentId = primaryEnvironment?.environmentId ?? null;
   const accessEnvironment = useEnvironment(accessEnvironmentId);
+  // Pinned when the dialog opens, so a change of selection never renames another server.
+  const [renameEnvironmentId, setRenameEnvironmentId] = useState<EnvironmentId | null>(null);
+  const renameEnvironment = useEnvironment(renameEnvironmentId);
   // Desktop network, Tailscale, and WSL controls change the backend this app spawned.
   const isPrimaryAccess =
     accessEnvironmentId !== null && accessEnvironmentId === primaryEnvironmentId;
@@ -361,8 +365,6 @@ function ConnectionsSettingsContent({
   const [isRevokingOtherDesktopClients, setIsRevokingOtherDesktopClients] = useState(false);
   const [addBackendDialogOpen, setAddBackendDialogOpen] = useState(false);
   const [routeTarget, setRouteTarget] = useState<EnvironmentPresentation | null>(null);
-  // An address the map already knows for the machine being added; remounts the dialog with it.
-  const [addBackendHost, setAddBackendHost] = useState("");
   const [savedBackendError, setSavedBackendError] = useState<string | null>(null);
   // Set by a read-only linked thread whose machine this client is about to pair with.
   const [addPrefill, setAddPrefill] = useAtom(addEnvironmentPrefillAtom);
@@ -370,7 +372,6 @@ function ConnectionsSettingsContent({
     setAddBackendDialogOpen(open);
     if (open) {
       setRouteTarget(null);
-      setAddBackendHost("");
     } else {
       setSavedBackendError(null);
       setAddPrefill(null);
@@ -378,15 +379,14 @@ function ConnectionsSettingsContent({
   };
   const openAddRoute = (target: EnvironmentPresentation) => {
     setRouteTarget(target);
-    setAddBackendHost("");
     setSavedBackendError(null);
     setAddBackendDialogOpen(true);
   };
-  const openAddEnvironment = (host = "") => {
+  // A machine the map knows only through a link is paired as that machine, at its address.
+  const openAddEnvironment = (target: AddEnvironmentPrefill) => {
     setRouteTarget(null);
-    setAddBackendHost(host);
     setSavedBackendError(null);
-    setAddBackendDialogOpen(true);
+    setAddPrefill(target);
   };
   // The map is the page's main view where there is room; the list is its equivalent everywhere.
   const roomForMap = useMediaQuery("md");
@@ -1278,6 +1278,22 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
   );
 
   const accessServerConfig = accessEnvironment?.serverConfig ?? null;
+  const renameDialog = renameEnvironment ? (
+    <RenameEnvironmentDialog
+      open
+      onOpenChange={(open) => {
+        if (!open) setRenameEnvironmentId(null);
+      }}
+      target={{
+        environmentId: renameEnvironment.environmentId,
+        label: renameEnvironment.label,
+        serverConfig:
+          renameEnvironment.connection.phase === "connected"
+            ? renameEnvironment.serverConfig
+            : null,
+      }}
+    />
+  ) : null;
   const accessPolicy = accessServerConfig?.managedPolicy;
   const previewTunnelDenial =
     managedCapabilityDenial(accessPolicy, "previewTunnel", m) ??
@@ -1287,6 +1303,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
   const primarySettings = (
     <>
       {accessEnvironmentPicker}
+      {renameDialog}
       {accessEnvironmentId !== null ? (
         <>
           <SettingsSection
@@ -1324,6 +1341,10 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                       environmentId={accessEnvironmentId}
                       serverConfig={accessServerConfig}
                     />
+                    <MenuItem onClick={() => setRenameEnvironmentId(accessEnvironmentId)}>
+                      <PencilIcon />
+                      <T>Rename…</T>
+                    </MenuItem>
                   </MenuPopup>
                 </Menu>
               ) : null
@@ -1838,11 +1859,10 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
             ) : null}
             {/* Actions on several machines at once, such as linking several, go here. */}
             <AddEnvironmentDialog
-              key={`${addPrefill?.environmentId ?? "any"}:${addBackendHost}`}
+              key={addPrefill?.environmentId ?? "any"}
               open={addBackendDialogOpen || addPrefill !== null}
               prefill={addPrefill}
               routeTarget={routeTarget}
-              initialHost={addBackendHost}
               error={savedBackendError}
               savedEnvironments={savedEnvironments}
               onOpenChange={handleAddBackendDialogOpenChange}

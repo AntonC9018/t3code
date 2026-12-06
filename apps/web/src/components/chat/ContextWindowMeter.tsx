@@ -74,7 +74,7 @@ export function ContextWindowMeter(props: {
                 ? gt`Compact context`
                 : usage.maxTokens !== null && usedPercentage
                   ? gt`Context window ${{ percentage: usedPercentage }} used`
-                  : gt`Context window ${{ tokens: formatContextWindowTokens(usage.usedTokens) }} tokens used`
+                  : gt`Context window ${{ tokens: formatContextWindowTokens(usage.usedTokens, locale) }} tokens used`
             }
           >
             <span className="relative flex size-5 items-center justify-center">
@@ -127,13 +127,13 @@ export function ContextWindowMeter(props: {
                 <span>{usedPercentage}</span>
                 <span className="mx-1">·</span>
                 <span>
-                  {formatContextWindowTokens(usage.usedTokens)}/
-                  {formatContextWindowTokens(usage.maxTokens ?? null)}
+                  {formatContextWindowTokens(usage.usedTokens, locale)}/
+                  {formatContextWindowTokens(usage.maxTokens ?? null, locale)}
                 </span>
               </div>
             ) : (
               <div className="text-secondary-label text-2xs tabular-nums">
-                {formatContextWindowTokens(usage.usedTokens)}
+                {formatContextWindowTokens(usage.usedTokens, locale)}
               </div>
             )}
           </div>
@@ -158,7 +158,7 @@ export function ContextWindowMeter(props: {
                 <T>Total processed</T>
               </span>
               <span className="font-medium tabular-nums text-secondary-label">
-                {formatContextWindowTokens(totalProcessedTokens)}
+                {formatContextWindowTokens(totalProcessedTokens, locale)}
               </span>
             </div>
           ) : null}
