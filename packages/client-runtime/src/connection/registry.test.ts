@@ -38,7 +38,12 @@ import * as Connectivity from "./connectivity.ts";
 import * as ConnectionCredentialStore from "./credentialStore.ts";
 import * as ConnectionDriver from "./driver.ts";
 import type { RouteCheck } from "./driver.ts";
-import { connectionRouteId, connectionRouteKind, connectionRoutes } from "./routes.ts";
+import {
+  connectionRouteId,
+  connectionRouteKind,
+  connectionRoutes,
+  isRelayLearnedRoute,
+} from "./routes.ts";
 import {
   ConnectionTransientError,
   ConnectionBlockedError,
@@ -162,6 +167,7 @@ const makeHarness = Effect.fn("TestEnvironmentRegistry.makeHarness")(function* (
       target: ConnectionTarget,
     ) => Effect.Effect<ConnectionBlockedError | undefined>;
     readonly initialDisabled?: ReadonlyArray<EnvironmentId>;
+    readonly initialPinned?: ReadonlyArray<EnvironmentId>;
     readonly directEndpoints?: ServerConfig["directEndpoints"];
     readonly configEvents?: Stream.Stream<ServerConfigStreamEvent>;
     readonly beforeProfilePut?: Effect.Effect<void, ConnectionTransientError>;
@@ -204,10 +210,14 @@ const makeHarness = Effect.fn("TestEnvironmentRegistry.makeHarness")(function* (
     new Set(options?.initialDisabled ?? []),
   );
   const storedRemoved = yield* Ref.make<ReadonlySet<EnvironmentId>>(new Set());
+  const storedPinned = yield* Ref.make<ReadonlySet<EnvironmentId>>(
+    new Set(options?.initialPinned ?? []),
+  );
   const targetStore = Persistence.ConnectionTargetStore.of({
     list: Ref.get(storedTargets),
     listDisabled: Ref.get(storedDisabled).pipe(Effect.map((ids) => [...ids])),
     listRemoved: Ref.get(storedRemoved).pipe(Effect.map((ids) => [...ids])),
+    listPinned: Ref.get(storedPinned).pipe(Effect.map((ids) => [...ids])),
   });
   const registrationStore = Persistence.ConnectionRegistrationStore.of({
     register: (registration, routes) =>
@@ -245,7 +255,7 @@ const makeHarness = Effect.fn("TestEnvironmentRegistry.makeHarness")(function* (
           Ref.update(storedTargets, (current) => replaceRoutes(current, environmentId, routes)),
         ),
       ),
-    remove: (environmentId) =>
+    remove: (environmentId, removeOptions) =>
       Effect.gen(function* () {
         yield* options?.beforeRegistrationRemove?.(environmentId) ?? Effect.void;
         yield* Ref.update(storedRemoved, (current) => new Set(current).add(environmentId));
@@ -274,6 +284,13 @@ const makeHarness = Effect.fn("TestEnvironmentRegistry.makeHarness")(function* (
           next.delete(environmentId);
           return next;
         });
+        if (!removeOptions?.preservePin) {
+          yield* Ref.update(storedPinned, (current) => {
+            const next = new Set(current);
+            next.delete(environmentId);
+            return next;
+          });
+        }
       }),
     setEnabled: (environmentId, enabled) =>
       Ref.update(storedDisabled, (current) => {
@@ -286,6 +303,16 @@ const makeHarness = Effect.fn("TestEnvironmentRegistry.makeHarness")(function* (
         return next;
       }),
     forgetRemoved: Ref.set(storedRemoved, new Set()),
+    setPinned: (environmentId, pinned) =>
+      Ref.update(storedPinned, (current) => {
+        const next = new Set(current);
+        if (pinned) {
+          next.add(environmentId);
+        } else {
+          next.delete(environmentId);
+        }
+        return next;
+      }),
   });
   const cacheStore = Persistence.EnvironmentCacheStore.of({
     loadShell: (environmentId) =>
@@ -506,6 +533,7 @@ const makeHarness = Effect.fn("TestEnvironmentRegistry.makeHarness")(function* (
     storedCredentials,
     storedRemoteTokens,
     storedDisabled,
+    storedPinned,
     disconnectedSshTargets,
     networkStatus,
     connectedRoutes,
@@ -1780,10 +1808,29 @@ describe("EnvironmentRegistry routes", () => {
 
   it.effect("signing out of T3 Connect keeps an environment that still has a LAN route", () =>
     Effect.gen(function* () {
+      // Paired with a code minted over Connect, so it belongs to the signed-in account.
+      const pairedOverConnect = new BearerConnectionTarget({
+        environmentId: SECOND_RELAY_TARGET.environmentId,
+        label: SECOND_RELAY_TARGET.label,
+        connectionId: "bearer:paired-over-connect",
+      });
       const harness = yield* makeHarness(
-        [LAN_TARGET, RELAY_TARGET, SECOND_RELAY_TARGET],
-        [LAN_PROFILE],
-        [[LAN_TARGET.connectionId, BEARER_CREDENTIAL]],
+        [LAN_TARGET, RELAY_TARGET, pairedOverConnect, SECOND_RELAY_TARGET],
+        [
+          LAN_PROFILE,
+          new BearerConnectionProfile({
+            connectionId: pairedOverConnect.connectionId,
+            environmentId: pairedOverConnect.environmentId,
+            label: pairedOverConnect.label,
+            httpBaseUrl: "http://192.168.1.11:3773/",
+            wsBaseUrl: "ws://192.168.1.11:3773/",
+            pairedOver: "t3-connect",
+          }),
+        ],
+        [
+          [LAN_TARGET.connectionId, BEARER_CREDENTIAL],
+          [pairedOverConnect.connectionId, BEARER_CREDENTIAL],
+        ],
       );
       yield* Effect.gen(function* () {
         const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
@@ -1796,6 +1843,79 @@ describe("EnvironmentRegistry routes", () => {
         expect(
           (yield* SubscriptionRef.get(registry.entries)).get(LAN_TARGET.environmentId)?.target,
         ).toEqual(LAN_TARGET);
+      }).pipe(Effect.provide(harness.layer), Effect.scoped);
+    }),
+  );
+
+  const makeRelayWithLan = () =>
+    makeHarness([RELAY_TARGET], [], [], {
+      directEndpoints: [{ kind: "lan", httpBaseUrl: LAN_PROFILE.httpBaseUrl }],
+    });
+  const discoverLan = Effect.gen(function* () {
+    const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+    yield* registry.start;
+    const route = yield* SubscriptionRef.changes(registry.entries).pipe(
+      Stream.map((entries) => {
+        const entry = entries.get(LAN_TARGET.environmentId);
+        return entry && connectionRoutes(entry).find(isRelayLearnedRoute);
+      }),
+      Stream.filter((route) => route !== undefined),
+      Stream.runHead,
+      Effect.map(Option.getOrThrow),
+    );
+    return connectionRouteId(route.target);
+  });
+
+  it.effect.each(["removed", "paired manually"])(
+    "discards a direct pairing if the route was %s while it was in flight",
+    (change) =>
+      Effect.gen(function* () {
+        const harness = yield* makeRelayWithLan();
+        yield* Effect.gen(function* () {
+          const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+          const directPairing = {
+            generation: yield* registry.relayGeneration,
+            routeId: yield* discoverLan,
+          };
+          if (change === "removed") yield* registry.remove(LAN_TARGET.environmentId);
+          else yield* registry.register(lanRegistration());
+
+          const late = lanRegistration(
+            LAN_TARGET,
+            new BearerConnectionProfile({ ...LAN_PROFILE, pairedOver: "t3-connect" }),
+          );
+          expect(yield* Effect.flip(registry.register(late, { directPairing }))).toBeInstanceOf(
+            ConnectionBlockedError,
+          );
+          expect((yield* Ref.get(harness.storedCredentials)).size).toBe(
+            change === "removed" ? 0 : 1,
+          );
+          yield* registry.removeRelayEnvironments();
+          expect(routesOf(yield* Ref.get(harness.storedTargets), LAN_TARGET.environmentId)).toEqual(
+            change === "removed" ? [] : [LAN_TARGET],
+          );
+        }).pipe(Effect.provide(harness.layer), Effect.scoped);
+      }),
+  );
+
+  it.effect("signing back in and rediscovering the same route only allows a fresh pairing", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeRelayWithLan();
+      yield* Effect.gen(function* () {
+        const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+        const generation = yield* registry.relayGeneration;
+        yield* registry.removeRelayEnvironments();
+        yield* registry.register(new RelayConnectionRegistration({ target: RELAY_TARGET }));
+        const routeId = yield* discoverLan;
+        expect(
+          yield* registry.register(lanRegistration(), { directPairing: { generation, routeId } }),
+        ).toBe(false);
+        expect((yield* Ref.get(harness.storedCredentials)).size).toBe(0);
+        expect(
+          yield* registry.register(lanRegistration(), {
+            directPairing: { generation: yield* registry.relayGeneration, routeId },
+          }),
+        ).toBe(true);
       }).pipe(Effect.provide(harness.layer), Effect.scoped);
     }),
   );
@@ -1961,5 +2081,70 @@ describe("EnvironmentRegistry routes", () => {
         });
       }).pipe(Effect.provide(harness.layer), Effect.scoped);
     }),
+  );
+
+  it.effect(
+    "pins and unpins environments without tearing down active sessions and preserves pins across platform reconciliation",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness([TARGET, SECOND_TARGET], [], [], {
+          initialPinned: [SECOND_TARGET.environmentId],
+        });
+        yield* Effect.gen(function* () {
+          const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+          yield* registry.start;
+          yield* awaitConnectionState(
+            registry,
+            TARGET.environmentId,
+            (state) => state.phase === "connected",
+          );
+          yield* awaitConnectionState(
+            registry,
+            SECOND_TARGET.environmentId,
+            (state) => state.phase === "connected",
+          );
+          const initialEntries = yield* SubscriptionRef.get(registry.entries);
+          expect(initialEntries.get(TARGET.environmentId)?.pinned).toBeUndefined();
+          expect(initialEntries.get(SECOND_TARGET.environmentId)?.pinned).toBe(true);
+
+          yield* registry.setPinned(TARGET.environmentId, true);
+          expect(yield* Ref.get(harness.storedPinned)).toEqual(
+            new Set([SECOND_TARGET.environmentId, TARGET.environmentId]),
+          );
+          expect(
+            (yield* SubscriptionRef.get(registry.entries)).get(TARGET.environmentId)?.pinned,
+          ).toBe(true);
+          expect(yield* Ref.get(harness.sessions)).toHaveLength(2);
+          expect(yield* Ref.get(harness.releasedSessions)).toBe(0);
+
+          // Platform reconciliation taking over a pinned target preserves its pinned flag in state and store.
+          const platformTakeover = new PrimaryConnectionTarget({
+            environmentId: TARGET.environmentId,
+            label: "Primary takeover",
+            httpBaseUrl: "http://127.0.0.1:4567",
+            wsBaseUrl: "ws://127.0.0.1:4567",
+          });
+          yield* registry.reconcilePlatform([
+            new PrimaryConnectionRegistration({ target: platformTakeover }),
+          ]);
+          expect(
+            (yield* SubscriptionRef.get(registry.entries)).get(TARGET.environmentId)?.pinned,
+          ).toBe(true);
+          expect(yield* Ref.get(harness.storedPinned)).toEqual(
+            new Set([SECOND_TARGET.environmentId, TARGET.environmentId]),
+          );
+
+          yield* registry.setPinned(TARGET.environmentId, false);
+          expect(
+            (yield* SubscriptionRef.get(registry.entries)).get(TARGET.environmentId)?.pinned,
+          ).toBeUndefined();
+          expect(yield* Ref.get(harness.storedPinned)).toEqual(
+            new Set([SECOND_TARGET.environmentId]),
+          );
+
+          yield* registry.remove(SECOND_TARGET.environmentId);
+          expect(yield* Ref.get(harness.storedPinned)).toEqual(new Set());
+        }).pipe(Effect.provide(harness.layer), Effect.scoped);
+      }),
   );
 });

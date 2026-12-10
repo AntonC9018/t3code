@@ -33,6 +33,7 @@ describe("delegation routes", () => {
     const provider = {
       instanceId,
       driver: "antigravity",
+      models: [],
       usageLimits: {
         windows: [{ id: "usage-quota", usedPercent: 100, resetsAt: "2026-01-01T00:00:00Z" }],
       },
