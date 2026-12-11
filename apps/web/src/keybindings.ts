@@ -277,7 +277,12 @@ function matchShortcutCommand(
     matchCommand &&
     !candidates.some((index) => {
       const binding = keybindings[index];
-      return binding !== undefined && matchCommand(binding.command) && matchesKey(binding);
+      return (
+        binding !== undefined &&
+        (matchCommand(binding.command) ||
+          (binding.command === "usage.open" && matchCommand("navigation.back"))) &&
+        matchesKey(binding)
+      );
     })
   ) {
     return null;

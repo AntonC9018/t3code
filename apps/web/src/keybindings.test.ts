@@ -689,6 +689,14 @@ describe("composer and pull request shortcuts", () => {
       }),
       "navigation.back",
     );
+    assert.strictEqual(
+      resolveShortcutCommand(shortcut, persisted, {
+        platform: "Linux",
+        matchCommand: (candidate) => candidate === "navigation.back",
+        readContext: () => ({ usagePageOpen: true }),
+      }),
+      "navigation.back",
+    );
   });
 
   it("reads context only once a binding the caller handles matches the key", () => {
