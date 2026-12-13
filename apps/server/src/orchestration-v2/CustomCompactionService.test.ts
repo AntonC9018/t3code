@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, describe, it, vi } from "@effect/vitest";
 import {
   CheckpointScopeId,
@@ -79,39 +80,36 @@ function makeHarness(
   const generateContextSummary = vi.fn(
     generate ?? (() => Effect.succeed({ summary: "Preserved objective and next steps." })),
   );
-  const layer = CustomCompaction.layer.pipe(
-    Layer.provideMerge(
-      Layer.mergeAll(
-        threads,
-        orchestration,
-        IdAllocator.layer,
-        registry,
-        ThreadCommandExecutor.layer,
-        Layer.mock(TextGeneration.TextGeneration)({ generateContextSummary }),
-        Layer.mock(ProjectStore.ProjectStoreV2)({
-          get: () =>
-            Effect.succeedSome({
-              projectId,
-              title: "Compaction",
-              hasCustomTitle: false,
-              workspaceRoot: "/repo",
-              trackedFolders: [],
-              defaultModelSelection: modelSelection,
-              defaultThreadEnvMode: null,
-              autoPull: false,
-              faviconPath: null,
-              projectIcon: null,
-              scripts: [],
-              createdAt: "2026-06-20T00:00:00.000Z",
-              updatedAt: "2026-06-20T00:00:00.000Z",
-              pinnedAt: null,
-              archivedAt: null,
-              deletedAt: null,
-            }),
+  const deps = Layer.mergeAll(
+    threads,
+    orchestration,
+    IdAllocator.layer,
+    registry,
+    ThreadCommandExecutor.layer,
+    Layer.mock(TextGeneration.TextGeneration)({ generateContextSummary }),
+    Layer.mock(ProjectStore.ProjectStoreV2)({
+      get: () =>
+        Effect.succeedSome({
+          projectId,
+          title: "Compaction",
+          hasCustomTitle: false,
+          workspaceRoot: "/repo",
+          trackedFolders: [],
+          defaultModelSelection: modelSelection,
+          defaultThreadEnvMode: null,
+          autoPull: false,
+          faviconPath: null,
+          projectIcon: null,
+          scripts: [],
+          createdAt: "2026-06-20T00:00:00.000Z",
+          updatedAt: "2026-06-20T00:00:00.000Z",
+          pinnedAt: null,
+          archivedAt: null,
+          deletedAt: null,
         }),
-      ),
-    ),
-  );
+    }),
+  ).pipe(Layer.provide(NodeCrypto.layer));
+  const layer = Layer.merge(deps, Layer.fresh(CustomCompaction.layer).pipe(Layer.provide(deps)));
   return { layer, generateContextSummary };
 }
 

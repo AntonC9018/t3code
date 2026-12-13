@@ -30,10 +30,6 @@ vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (i
   ]);
   return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
 });
-vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
-  ...(await original()),
-  trackRpcRequestSent: () => {},
-}));
 
 it("shows responses after an unsent draft becomes a server thread without refreshing", async () => {
   using _environment = installFakeEnvironment([], { serveThreadSnapshots: true });

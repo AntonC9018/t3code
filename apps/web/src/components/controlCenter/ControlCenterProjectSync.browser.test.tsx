@@ -43,11 +43,6 @@ vi.mock(
   },
 );
 
-vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
-  ...(await original()),
-  trackRpcRequestSent: () => {},
-}));
-
 const WORKSPACE_ROOT = "/workspace/render";
 
 /** A host whose file starts with `initial`, recording each choice the app makes. */

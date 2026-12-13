@@ -46,7 +46,7 @@ export class RunLiveness extends Context.Reference<RunLivenessShape>(
   },
 ) {}
 
-export const make = Effect.gen(function* () {
+export const make = Effect.sync(() => {
   const entries = new Map<symbol, { threadId: ThreadId; runId: RunId; lastEventAtMs: number }>();
 
   const begin = Effect.fn("RunLiveness.begin")(function* (input: {
