@@ -1,6 +1,7 @@
 import type { ModelSelection, ProviderInstanceId } from "@t3tools/contracts";
-import { msg } from "gt-react";
-import { getActiveLocale, m, type MessageResolver } from "../../i18n/messages";
+import { mSource, msg } from "gt-react";
+import { type MessageResolver } from "../../i18n/messages";
+import { getFormattingLocale } from "../../i18n/runtime";
 import { getDisplayModelName, type ModelEsque } from "./providerIconUtils";
 
 export function resolveContextWindowModelDisplayName(
@@ -21,8 +22,8 @@ export function resolveContextWindowModelDisplayName(
 export function formatContextWindowCompactionMessage(
   modelDisplayName: string | null | undefined,
   autoCompactThreshold?: number | null,
-  resolve: MessageResolver = m,
-  locale: string = getActiveLocale(),
+  resolve: MessageResolver = mSource,
+  locale: string | undefined = getFormattingLocale(),
 ): string {
   if (typeof autoCompactThreshold === "number" && autoCompactThreshold > 0) {
     const tokens = autoCompactThreshold.toLocaleString(locale);

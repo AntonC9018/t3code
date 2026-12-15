@@ -22,7 +22,7 @@ import { isModelPickerOpen } from "../modelPickerVisibility";
 import { onOpenRecentChats } from "../recentChatsBus";
 import { recordRecentChatVisit, useRecentChatsStore } from "../recentChatsStore";
 import { selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
-import { useProjects, useThreadShells } from "../state/entities";
+import { useProjects, useVisibleThreadShells } from "../state/entities";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { buildThreadRouteParams } from "../threadRoutes";
@@ -52,7 +52,7 @@ import { toastManager } from "./ui/toast";
 
 function useRecentChatEntries() {
   const messages = useMessages();
-  const threads = useThreadShells();
+  const threads = useVisibleThreadShells();
   const visits = useRecentChatsStore((state) => state.visits);
   const projects = useProjects();
   const { environmentLabelById } = useEnvironmentLookups();

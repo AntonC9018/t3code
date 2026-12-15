@@ -22,8 +22,8 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
-import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
-import { ClaudeProviderCapabilitiesV2 } from "./Adapters/ClaudeAdapterV2.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapter.ts";
+import { ClaudeProviderCapabilities } from "./Adapters/ClaudeAdapter.ts";
 import * as CustomCompaction from "./CustomCompactionService.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
@@ -32,7 +32,7 @@ import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
-import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
 const modelSelection: ModelSelection = {
@@ -58,13 +58,11 @@ function makeHarness(
         driver: ProviderDriverKind.make(selection.instanceId),
         getCapabilities: () =>
           Effect.succeed(
-            selection === modelSelection
-              ? CodexProviderCapabilitiesV2
-              : ClaudeProviderCapabilitiesV2,
+            selection === modelSelection ? CodexProviderCapabilities : ClaudeProviderCapabilities,
           ),
         planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
         openSession: () => Effect.die("compaction must not open the original provider"),
-      }) as ProviderAdapter.ProviderAdapterV2["Service"],
+      }) as ProviderAdapter.ProviderAdapter["Service"],
   );
   const registry = ProviderAdapterRegistry.layerFromAdapters(adapters);
   const orchestration = ProviderReplayHarness.layerWithRegistry(

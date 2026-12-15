@@ -4,8 +4,7 @@ import {
   deriveSendPromptCacheStatus,
   promptCacheNeedsAcknowledgement,
 } from "@t3tools/shared/promptCache";
-import { msg } from "gt-react";
-import { m } from "~/i18n/messages";
+import { mSource, msg, type M } from "gt-react";
 import { toastManager } from "../ui/toast";
 
 /** Reads the clock at send time; call it from handlers so render stays pure. */
@@ -27,15 +26,15 @@ export function sendNeedsPromptCacheAcknowledgement(
   );
 }
 
-export function showColdPromptCacheToast(sendAnyway: () => void) {
+export function showColdPromptCacheToast(sendAnyway: () => void, resolve: M = mSource) {
   toastManager.add({
     type: "warning",
-    title: m(msg("Message not sent: Claude cache may be cold")),
-    description: m(
+    title: resolve(msg("Message not sent: Claude cache may be cold")),
+    description: resolve(
       msg(
         "Compact with another model from the context menu, or explicitly send with an uncached read.",
       ),
     ),
-    actionProps: { children: m(msg("Send anyway once")), onClick: sendAnyway },
+    actionProps: { children: resolve(msg("Send anyway once")), onClick: sendAnyway },
   });
 }

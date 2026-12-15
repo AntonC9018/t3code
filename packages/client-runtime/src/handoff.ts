@@ -14,7 +14,7 @@ import {
   getProviderOptionCurrentValue,
 } from "@t3tools/shared/model";
 
-import { mFallback, msg, type M } from "gt-i18n";
+import { mSource, msg, type M } from "gt-i18n";
 
 import { isTransportConnectionErrorMessage } from "./errors/transport.ts";
 import { isReasoningSelect } from "./modelTraits.ts";
@@ -128,7 +128,7 @@ function latestRunModelBefore(
  */
 export function describeCustomCompactionFailure(
   cause: unknown,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): {
   readonly message: string;
   readonly connectionLost: boolean;
@@ -160,7 +160,7 @@ export function describeCustomCompactionFailure(
 
 export function describeCompactionProgress(
   progress: OrchestrationV2CompactionProgress,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string {
   if (progress.totalParts === 0) return resolve(msg("Reading the conversation…"));
   const part = Math.min(progress.completedParts + 1, progress.totalParts);

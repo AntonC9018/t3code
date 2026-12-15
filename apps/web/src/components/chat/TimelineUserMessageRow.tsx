@@ -1,6 +1,7 @@
 import { copySnapshot as copySnapshotToClipboard } from "./copySnapshot";
 import { InlineAudioPreview } from "../files/InlineAudioPreview";
 import { filePreviewKind } from "@t3tools/shared/filePreview";
+import { voiceMessageDuration } from "@t3tools/shared/speech";
 import type { MarkdownExtensions } from "~/markdown/wordsHast";
 import { part, plural, T, useGT, useMessages, Var } from "gt-react";
 import { findRevealRef } from "./markdownFindContext";
@@ -87,7 +88,7 @@ import {
 import { chatMarkdownClipboardPayload } from "../../markdown-clipboard";
 import type { ChatMarkdownContextReference } from "../ChatMarkdown";
 import { cn } from "~/lib/utils";
-import { markdownProseDirection } from "~/textDirection";
+import { markdownProseDirection, textDirection } from "~/textDirection";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "../../timestampFormat";
 import { WorkflowOpeningBlock } from "./WorkflowOpeningBlock";
@@ -135,7 +136,10 @@ function UserFileCard({
         <PierreEntryIcon pathValue={file.name} kind="file" theme={ctx.resolvedTheme} />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-medium group-hover/file:underline">
+        <span
+          className="block truncate text-sm font-medium group-hover/file:underline"
+          dir={textDirection(label)}
+        >
           {label}
         </span>
         <span className="block text-xs text-muted-foreground tabular-nums">
@@ -605,7 +609,9 @@ function UserTimelineRow({
   const userFiles = (row.message.attachments ?? []).filter(isFileAttachment);
   const userVideos = userFiles.filter(isVideoAttachment);
   const userAudio = userFiles.filter(
-    (file) => file.downloadable !== false && filePreviewKind(file) === "audio",
+    (file) =>
+      voiceMessageDuration(file) !== null ||
+      (file.downloadable !== false && filePreviewKind(file) === "audio"),
   );
   const otherUserFiles = userFiles.filter(
     (file) => !isVideoAttachment(file) && !userAudio.includes(file),
@@ -1161,16 +1167,21 @@ function UserTimelineRow({
                   <InlineAudioPreview
                     key={file.id}
                     name={file.name}
+                    voiceDuration={voiceMessageDuration(file)}
                     variant={audioOnly ? "bubble" : "chip"}
                     environmentId={ctx.activeThreadEnvironmentId}
-                    resource={{
-                      _tag: "attachment",
-                      attachmentId: file.id,
-                      fileName: file.name,
-                      mimeType: file.mimeType,
-                      disposition: "inline",
-                    }}
-                    onOpen={() => ctx.onFileOpen(file)}
+                    resource={
+                      file.downloadable === false
+                        ? undefined
+                        : {
+                            _tag: "attachment",
+                            attachmentId: file.id,
+                            fileName: file.name,
+                            mimeType: file.mimeType,
+                            disposition: "inline",
+                          }
+                    }
+                    onOpen={file.downloadable === false ? undefined : () => ctx.onFileOpen(file)}
                   />
                 ))}
               </div>
@@ -1194,7 +1205,9 @@ function UserTimelineRow({
                         theme={ctx.resolvedTheme}
                       />
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate">{label}</span>
+                        <span className="block truncate" dir={textDirection(label)}>
+                          {label}
+                        </span>
                         {file.downloadable === false || pastedText ? (
                           <span className="block text-xs text-muted-foreground tabular-nums">
                             {file.downloadable === false ? (
@@ -1255,7 +1268,9 @@ function UserTimelineRow({
                       kind="file"
                       theme={ctx.resolvedTheme}
                     />
-                    <span className="min-w-0 flex-1 truncate">{attachment.name}</span>
+                    <span className="min-w-0 flex-1 truncate" dir={textDirection(attachment.name)}>
+                      {attachment.name}
+                    </span>
                   </div>
                 ))}
               </div>

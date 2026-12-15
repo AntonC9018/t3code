@@ -127,6 +127,10 @@ describe("parseMarkdownFileLink", () => {
     expect(resolveMarkdownFileLinkTarget(href, "/Users/me/repo")).toBe(
       "/Users/me/agent-output/example/brief #final.txt:3:2",
     );
+    // Copied and rendered citations percent-encode Windows backslashes.
+    expect(resolveMarkdownFileLinkTarget("sandbox:C:%5CUsers%5Creport.md#L7", "C:\\work")).toBe(
+      "C:\\Users\\report.md:7",
+    );
   });
 
   // regression: #16096 relative links with non-ASCII names open as files
@@ -305,6 +309,19 @@ describe("absoluteFilePathMatches", () => {
     [`see ‛/tmp/dir/file.ts’ now`, "/tmp/dir/file.ts"],
   ])("finds %s as %s", (text, path) => {
     expect(absoluteFilePathMatches(text).map((match) => match.path)).toEqual([path]);
+  });
+
+  it.each([
+    ["see C:\\Users\\me\\clip.mp4 now", "C:\\Users\\me\\clip.mp4"],
+    ["see C:/Users/me/clip.mp4 now", "C:/Users/me/clip.mp4"],
+  ])("finds the Windows drive path in %s", (text, path) => {
+    expect(absoluteFilePathMatches(text).map((match) => match.path)).toEqual([path]);
+  });
+
+  it("skips drive paths on a host that cannot open them", () => {
+    expect(
+      absoluteFilePathMatches("see C:\\a\\b.md and /tmp/c.md", false).map((match) => match.path),
+    ).toEqual(["/tmp/c.md"]);
   });
 
   it("ends a path at an ellipsis", () => {

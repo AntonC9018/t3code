@@ -7,9 +7,9 @@ import {
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
-import { msg } from "gt-react";
+import { mSource, msg } from "gt-react";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import { type MessageResolver } from "../../i18n/messages";
 import { normalizeSearchText } from "../../lib/utils";
 
 /** A host's answer: its choices, the error its unreadable file gave, or nothing while off or loading. */
@@ -89,7 +89,7 @@ export function controlCenterFolderTarget<Project>(
 export function controlCenterFolderMenuItems<Project>(
   members: ReadonlyArray<ControlCenterMember<Project>>,
   canEdit: (project: Project) => boolean,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): ContextMenuItem<ControlCenterSyncMenuId>[] {
   const target = controlCenterFolderTarget(members);
   if (target === null) return [];

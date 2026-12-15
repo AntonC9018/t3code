@@ -1,6 +1,5 @@
 import { useContext, useState } from "react";
 import { T, useGT, useMessages } from "gt-react";
-import { m } from "~/i18n/messages";
 import { randomUUID } from "~/lib/utils";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
@@ -118,10 +117,10 @@ export function CustomCompactionControls(props: {
         input: { threadId: props.threadId, commandId, modelSelection: selection },
       });
       if (result._tag === "Failure") {
-        failure = describeCustomCompactionFailure(squashAtomCommandFailure(result), m);
+        failure = describeCustomCompactionFailure(squashAtomCommandFailure(result), messages);
       }
     } catch (cause) {
-      failure = describeCustomCompactionFailure(cause, m);
+      failure = describeCustomCompactionFailure(cause, messages);
     }
     registry.set(requestAtom, {
       pending: false,
@@ -146,7 +145,8 @@ export function CustomCompactionControls(props: {
       toastManager.add({
         type: "error",
         title: gt`Could not cancel compaction`,
-        description: describeCustomCompactionFailure(squashAtomCommandFailure(result), m).message,
+        description: describeCustomCompactionFailure(squashAtomCommandFailure(result), messages)
+          .message,
       });
     }
   };

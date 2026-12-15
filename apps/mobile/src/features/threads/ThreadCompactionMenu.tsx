@@ -31,7 +31,6 @@ import { orchestrationEnvironment } from "../../state/orchestration";
 import { serverEnvironment } from "../../state/server";
 import { threadEnvironment } from "../../state/threads";
 import { useGT, useMessages } from "gt-react-native";
-import { m } from "../../i18n/messages";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useEnvironmentQuery } from "../../state/query";
 
@@ -106,11 +105,11 @@ export function ThreadCompactionMenu(props: {
     failure: { cause: Parameters<typeof squashAtomCommandFailure>[0]["cause"] },
   ) => {
     const error = squashAtomCommandFailure(failure);
-    if (selection !== null && describeCustomCompactionFailure(error, m).cancelled) return;
+    if (selection !== null && describeCustomCompactionFailure(error, messages).cancelled) return;
     Dialog.alert(
       gt`Could not compact context`,
       selection !== null
-        ? describeCustomCompactionFailure(error, m).message
+        ? describeCustomCompactionFailure(error, messages).message
         : error instanceof Error
           ? error.message
           : gt`Try again after the current work finishes.`,
@@ -124,7 +123,7 @@ export function ThreadCompactionMenu(props: {
     });
     retryCommandId.current =
       result._tag === "Failure" &&
-      describeCustomCompactionFailure(squashAtomCommandFailure(result), m).connectionLost
+      describeCustomCompactionFailure(squashAtomCommandFailure(result), messages).connectionLost
         ? commandId
         : null;
     return result;
@@ -186,7 +185,7 @@ export function ThreadCompactionMenu(props: {
     if (result._tag === "Failure")
       Dialog.alert(
         gt`Could not cancel compaction`,
-        describeCustomCompactionFailure(squashAtomCommandFailure(result), m).message,
+        describeCustomCompactionFailure(squashAtomCommandFailure(result), messages).message,
       );
   };
   const choose = (id: string) => {
