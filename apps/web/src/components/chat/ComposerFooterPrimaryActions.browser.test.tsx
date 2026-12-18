@@ -71,6 +71,7 @@ function Footer(props: {
               onResume={noop}
               onPreviousPendingQuestion={noop}
               onInterrupt={noop}
+              stopRef={null}
               compactDisabled={false}
               compactDisabledReason={null}
               compactBeforeSendTokens={
