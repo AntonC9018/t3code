@@ -163,3 +163,6 @@ upstream's ids. On an upstream sync, renumber new upstream migrations after our 
 (never renumber shipped ones), update `Migrations.ts`, imports, and
 `reconcileV2PreviewMigration.test.ts`. Fork indexes must tolerate malformed rows
 (`json_valid` before `json_extract`).
+
+After a new fork build is pinned, active, and verified, delete earlier build artifacts and
+verification scratch directories (see `~/nix-config/docs/t3-source-build.md`).
