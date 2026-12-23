@@ -2794,6 +2794,7 @@ export type OrchestrationV2LatestVisibleMessageSummary =
 export const OrchestrationV2PromptCacheSummary = Schema.Struct({
   driver: ProviderDriverKind,
   hasContext: Schema.Boolean,
+  usedTokens: Schema.optional(NonNegativeInt),
   usage: Schema.optional(
     Schema.Struct({
       promptCacheExpiresAt: Schema.optional(Schema.String),

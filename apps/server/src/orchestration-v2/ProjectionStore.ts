@@ -2502,9 +2502,11 @@ function promptCacheSummary(
   usage?: OrchestrationV2ProviderTurnTokenUsage,
 ): OrchestrationV2ThreadShell["promptCache"] {
   if (providerThread?.driver !== "claudeAgent") return undefined;
+  const usedTokens = providerThread.contextUsage?.usedTokens;
   return {
     driver: providerThread.driver,
     hasContext: providerThread.nativeThreadRef?.nativeId != null,
+    ...(usedTokens === undefined ? {} : { usedTokens }),
     ...(usage === undefined
       ? {}
       : {
