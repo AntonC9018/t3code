@@ -1,4 +1,3 @@
-import * as CustomCompactionService from "./orchestration-v2/CustomCompactionService.ts";
 import {
   AgentToolsListError,
   GitCommandError,
@@ -3485,7 +3484,6 @@ const layerWsRpc = (
         const pullRequests = yield* PullRequestService.PullRequestService;
         const issues = yield* IssueService.IssueService;
         const threadIssues = yield* ThreadIssueService.ThreadIssueService;
-        const customCompaction = yield* CustomCompactionService.CustomCompactionService;
         const issueTrackers = yield* IssueTrackerConnections.IssueTrackerConnections;
         const controlCenterProjects = yield* Effect.serviceOption(
           ControlCenterProjects.ControlCenterProjects,
@@ -3738,10 +3736,6 @@ const layerWsRpc = (
           [WS_METHODS.issueTrackersBindProject]: (input) => issueTrackers.bindProject(input),
           [ORCHESTRATION_V2_WS_METHODS.stopWorkflow]: (input) =>
             threadManagement.stopWorkflow(input),
-          [ORCHESTRATION_V2_WS_METHODS.compactContext]: (input) => customCompaction.compact(input),
-          [ORCHESTRATION_V2_WS_METHODS.cancelCompaction]: (input) => customCompaction.cancel(input),
-          [ORCHESTRATION_V2_WS_METHODS.subscribeCompaction]: (input) =>
-            customCompaction.subscribe(input),
           [ORCHESTRATION_V2_WS_METHODS.forceStopThread]: (input) =>
             threadManagement.forceStopThread(input),
           [ORCHESTRATION_V2_WS_METHODS.getWorkflowScript]: (input) =>

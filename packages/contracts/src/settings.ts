@@ -1501,9 +1501,9 @@ export type StorageCleanupSettings = typeof StorageCleanupSettings.Type;
 
 /**
  * What an agent or scheduled send does when the target Claude conversation's prompt cache is
- * cold: refuse, accept the uncached read, or first compact with `customCompactionModelSelection`.
+ * cold: refuse or accept the uncached read.
  */
-export const AgentColdCachePolicy = Schema.Literals(["block", "allow", "compact"]);
+export const AgentColdCachePolicy = Schema.Literals(["block", "allow"]);
 export type AgentColdCachePolicy = typeof AgentColdCachePolicy.Type;
 export const DEFAULT_WORKFLOW_SKIPPED_RUNS_KEPT = 500;
 export const MAX_WORKFLOW_SKIPPED_RUNS_KEPT = 10_000;
@@ -1753,12 +1753,18 @@ export const ServerSettings = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
   addProjectBaseDirectory: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
-  customCompactionModelSelection: Schema.NullOr(ModelSelection).pipe(
-    Schema.withDecodingDefault(Effect.succeed(null)),
-  ),
-  agentColdCachePolicy: AgentColdCachePolicy.pipe(
-    Schema.withDecodingDefault(Effect.succeed("block" as const)),
-  ),
+  agentColdCachePolicy: Schema.Union([
+    AgentColdCachePolicy,
+    Schema.Literal("compact").pipe(
+      Schema.decodeTo(
+        Schema.Literal("block"),
+        SchemaTransformation.transform<"block", "compact">({
+          decode: () => "block",
+          encode: () => "compact",
+        }),
+      ),
+    ),
+  ]).pipe(Schema.withDecodingDefault(Effect.succeed("block" as const))),
   /** Clones default to `<addProjectBaseDirectory>/<host>/<owner>/<repo>`, like ghq. */
   ghqCloneLayout: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   textGenerationModelSelection: ModelSelection.pipe(
@@ -2509,7 +2515,6 @@ export const ServerSettingsPatch = Schema.Struct({
   newWorktreesStartFromOrigin: Schema.optionalKey(Schema.Boolean),
   worktreeSubmodules: Schema.optionalKey(Schema.NullOr(WorktreeSubmodules)),
   addProjectBaseDirectory: Schema.optionalKey(TrimmedString),
-  customCompactionModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   agentColdCachePolicy: Schema.optionalKey(AgentColdCachePolicy),
   ghqCloneLayout: Schema.optionalKey(Schema.Boolean),
   textGenerationModelSelection: Schema.optionalKey(ModelSelectionPatch),

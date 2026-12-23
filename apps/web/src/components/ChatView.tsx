@@ -3070,9 +3070,6 @@ export default function ChatView(props: ChatViewProps) {
   const compactThreadUnavailable = compactBaseUnavailable || !manualCompactionProviderAvailable;
   // A typed /compact queues behind a running turn, so only the immediate compaction waits for idle.
   const compactDisabled = compactThreadUnavailable || isWorking || missingWorkspace !== null;
-  // Custom compaction runs on its own model, so the thread provider's support does not matter.
-  const customCompactionUnavailable =
-    compactBaseUnavailable || isWorking || missingWorkspace !== null;
   const compactDisabledReason = compactDisabled
     ? !canOperateThread
       ? "This connection cannot change threads."
@@ -3614,7 +3611,7 @@ export default function ChatView(props: ChatViewProps) {
       toastManager.add({
         type: "warning",
         title: gt`Native compaction may reread the full context`,
-        description: gt`Claude's cache is expired or unknown. Choose another model below to avoid resuming Claude.`,
+        description: gt`Claude's cache is expired or unknown. Native compaction may reread the full context.`,
         actionProps: {
           children: gt`Compact anyway once`,
           onClick: () => {
@@ -4676,7 +4673,6 @@ export default function ChatView(props: ChatViewProps) {
                                 contextWindowProviderThread={activeProviderThread}
                                 threadDetailLoading={threadDetailLoading}
                                 compactThreadUnavailable={compactThreadUnavailable}
-                                customCompactionUnavailable={customCompactionUnavailable}
                                 compactDisabled={compactDisabled}
                                 compactDisabledReason={compactDisabledReason}
                                 resolvedTheme={resolvedTheme}

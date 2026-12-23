@@ -1,5 +1,4 @@
 import {
-  OrchestrationV2CompactContextError,
   OrchestrationV2SearchThreadError,
   OrchestrationV2SearchThreadInput,
   OrchestrationV2SearchThreadResult,
@@ -2489,31 +2488,6 @@ const WsOrchestrationV2ForceStopThreadRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS
   error: Schema.Union([OrchestrationV2ForceStopThreadError, EnvironmentAuthorizationError]),
 });
 
-const WsOrchestrationV2CompactContextRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.compactContext, {
-  payload: OrchestrationV2RpcSchemas.compactContext.input,
-  success: OrchestrationV2RpcSchemas.compactContext.output,
-  error: Schema.Union([OrchestrationV2CompactContextError, EnvironmentAuthorizationError]),
-});
-
-const WsOrchestrationV2CancelCompactionRpc = Rpc.make(
-  ORCHESTRATION_V2_WS_METHODS.cancelCompaction,
-  {
-    payload: OrchestrationV2RpcSchemas.cancelCompaction.input,
-    success: OrchestrationV2RpcSchemas.cancelCompaction.output,
-    error: EnvironmentAuthorizationError,
-  },
-);
-
-const WsOrchestrationV2SubscribeCompactionRpc = Rpc.make(
-  ORCHESTRATION_V2_WS_METHODS.subscribeCompaction,
-  {
-    payload: OrchestrationV2RpcSchemas.subscribeCompaction.input,
-    success: OrchestrationV2RpcSchemas.subscribeCompaction.output,
-    error: EnvironmentAuthorizationError,
-    stream: true,
-  },
-);
-
 const WsOrchestrationV2GetWorkflowScriptRpc = Rpc.make(
   ORCHESTRATION_V2_WS_METHODS.getWorkflowScript,
   {
@@ -3089,9 +3063,6 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrchestrationV2GetNativeChildWorkRpc,
   WsOrchestrationV2StopWorkflowRpc,
   WsOrchestrationV2ForceStopThreadRpc,
-  WsOrchestrationV2CompactContextRpc,
-  WsOrchestrationV2CancelCompactionRpc,
-  WsOrchestrationV2SubscribeCompactionRpc,
   WsOrchestrationV2GetTurnItemRpc,
   WsOrchestrationV2GetTurnDiffRpc,
   WsOrchestrationV2GetFullThreadDiffRpc,

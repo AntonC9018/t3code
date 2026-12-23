@@ -30,11 +30,7 @@ export function showColdPromptCacheToast(sendAnyway: () => void, resolve: M = mS
   toastManager.add({
     type: "warning",
     title: resolve(msg("Message not sent: Claude cache may be cold")),
-    description: resolve(
-      msg(
-        "Compact with another model from the context menu, or explicitly send with an uncached read.",
-      ),
-    ),
+    description: resolve(msg("Explicitly send anyway once to allow an uncached read.")),
     actionProps: { children: resolve(msg("Send anyway once")), onClick: sendAnyway },
   });
 }
