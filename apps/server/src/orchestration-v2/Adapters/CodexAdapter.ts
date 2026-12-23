@@ -1553,6 +1553,8 @@ interface ActiveCodexTurnContext extends CodexSteerState {
   recoveredProviderRetries?: number;
   /** The latest non-async reply to show text or complete; earlier unfinished ones are dropped. */
   latestAgentMessageId?: string;
+  /** Failure item shown while its turn has yet to end. */
+  runningFailureItem?: Extract<OrchestrationV2TurnItem, { type: "error" }>;
   latestProviderFailure?: {
     readonly needsQuotaCheck?: boolean;
     readonly nativeMessage: string;
@@ -1592,13 +1594,12 @@ interface ActiveCodexTurnContext extends CodexSteerState {
   >;
 }
 
-function makeCodexProviderFailureTurnItem(input: {
+function makeRunningCodexFailureTurnItem(input: {
   readonly id?: TurnItemId;
   readonly context: ActiveCodexTurnContext;
   readonly failure: OrchestrationV2ProviderFailure;
   readonly itemOrdinal: number;
   readonly occurredAt: DateTime.Utc;
-  readonly status: Extract<OrchestrationV2TurnItem, { type: "error" }>["status"];
 }): Extract<OrchestrationV2TurnItem, { type: "error" }> {
   const item = makeProviderFailureTurnItem({
     ...(input.id === undefined ? {} : { id: input.id }),
@@ -1612,11 +1613,7 @@ function makeCodexProviderFailureTurnItem(input: {
     failure: input.failure,
     occurredAt: input.occurredAt,
   });
-  return {
-    ...item,
-    status: input.status,
-    completedAt: input.status === "running" ? null : input.occurredAt,
-  };
+  return { ...item, status: "running", completedAt: null };
 }
 
 interface ActiveCodexProviderRetry {
@@ -6542,19 +6539,24 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   : { errorInfo: payload.error.codexErrorInfo }),
                 failure,
               };
-              // retryCapacityFailure shows its own retry item for overloaded root turns.
-              if (notificationCode === "serverOverloaded" && context.subagent === null) return;
+              // retryTerminalFailure shows its own retry item for these root turn failures.
+              if (
+                context.subagent === null &&
+                (notificationCode === "serverOverloaded" ||
+                  Option.isSome(decodeLateInterrupt(payload.error.message)))
+              )
+                return;
               const occurredAt = yield* DateTime.now;
               const itemOrdinal = yield* resolveItemOrdinal(context, codexFailureItemKey(context));
               const failureItemId = codexFailureItemId(context);
-              const failureItem = makeCodexProviderFailureTurnItem({
+              const failureItem = makeRunningCodexFailureTurnItem({
                 ...(failureItemId === undefined ? {} : { id: failureItemId }),
                 context,
                 failure,
                 itemOrdinal,
                 occurredAt,
-                status: "running",
               });
+              context.runningFailureItem = failureItem;
               yield* emitProviderEvent({
                 type: "turn_item.updated",
                 driver: CODEX_PROVIDER,
@@ -7994,27 +7996,17 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           context: ActiveCodexTurnContext,
           event: CodexRootTerminalEvent,
         ) {
-          if (event.status !== "failed" && context.latestProviderFailure !== undefined) {
+          if (event.status !== "failed" && context.runningFailureItem !== undefined) {
             const occurredAt = yield* DateTime.now;
-            const itemOrdinal = yield* resolveItemOrdinal(context, codexFailureItemKey(context));
-            const failureItemId = codexFailureItemId(context);
-            const failureItem = makeCodexProviderFailureTurnItem({
-              ...(failureItemId === undefined ? {} : { id: failureItemId }),
-              context,
-              failure: context.latestProviderFailure.failure,
-              itemOrdinal,
-              occurredAt,
-              status:
-                event.status === "completed"
-                  ? "completed"
-                  : event.status === "interrupted"
-                    ? "interrupted"
-                    : "cancelled",
-            });
             yield* emitProviderEvent({
               type: "turn_item.updated",
               driver: CODEX_PROVIDER,
-              turnItem: failureItem,
+              turnItem: {
+                ...context.runningFailureItem,
+                status: event.status,
+                updatedAt: occurredAt,
+                completedAt: occurredAt,
+              },
             });
           }
           let current = event;
