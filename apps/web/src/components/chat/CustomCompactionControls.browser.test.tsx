@@ -49,7 +49,11 @@ vi.mock(import("~/state/server"), async (original) => ({
   ...(await original()),
   EMPTY_SERVER_PROVIDERS: [],
   primaryServerKeybindingsAtom: Atom.make(DEFAULT_RESOLVED_KEYBINDINGS),
-  serverEnvironment: { providersValueAtom: () => Atom.make([provider]) } as never,
+  serverEnvironment: {
+    providersValueAtom: () => Atom.make([provider]),
+    configValueAtom: () => Atom.make(null),
+    refreshProviders: { label: "refresh providers" },
+  } as never,
 }));
 vi.mock(import("~/state/orchestration"), () => ({
   orchestrationEnvironment: {

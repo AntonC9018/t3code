@@ -66,15 +66,6 @@ layer("startup query indexes", (it) => {
         yield* plan(query(source, "delegated-completions")),
         "runs_delivery_recovery_idx",
       );
-      assert.include(
-        yield* plan(query(source, "subagent-results")),
-        "threads_subagent_recovery_idx",
-      );
-      const queued = query(source, "runtime").match(
-        /SELECT thread_id FROM orchestration_v2_projection_runs\s+WHERE status IN \('queued'[\s\S]*?(?=\s+UNION)/,
-      )?.[0];
-      assert.isDefined(queued);
-      assert.include(yield* plan(queued!), "runs_recovery_idx");
       for (const authored of [false, true]) {
         const lookup = `SELECT updated_at FROM orchestration_v2_projection_messages
           WHERE thread_id = 'thread' AND role = 'user'

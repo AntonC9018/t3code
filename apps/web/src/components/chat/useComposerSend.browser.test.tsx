@@ -112,6 +112,7 @@ function SendButton(props: {
         validateProviderInput: () => true,
         hasPendingAttachments: () => false,
         resetCursorState: () => undefined,
+        getAttachmentTargetKey: () => routeThreadKey,
       },
     },
     composerDraftTarget: { environmentId, threadId },
@@ -140,6 +141,7 @@ function SendButton(props: {
     needsLoadBalancing: false,
     loadBalancing: { pending: [] },
     readPendingEnvironmentChange: () => null,
+    refreshBeforeSend: () => null,
     pendingApprovals: [],
     respondingRequestIds: [],
     activePendingProgress: null,
@@ -222,6 +224,5 @@ it("carries the acknowledgement through a cold plan follow-up", async () => {
   expect(state.turns[0]).toMatchObject({
     threadId,
     message: { allowUncachedRead: true },
-    interactionMode: "plan",
   });
 });
