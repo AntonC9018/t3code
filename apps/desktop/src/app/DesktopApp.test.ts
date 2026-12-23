@@ -222,12 +222,13 @@ const makeStartupHarness = (scenario: StartupScenario, hydrateShellEnvironment: 
       Layer.mock(DesktopApplicationMenu.DesktopApplicationMenu, {
         configure: Deferred.succeed(signals.menuConfigured, undefined).pipe(Effect.asVoid),
       }),
-      Layer.mock(DesktopLifecycle.DesktopLifecycle, { register: Effect.void }),
+      Layer.mock(DesktopLifecycle.DesktopLifecycle, { register: () => Effect.void }),
       Layer.mock(DesktopLinuxUrlHandler.DesktopLinuxUrlHandler, { register: Effect.void }),
       Layer.mock(DesktopClerk.DesktopClerk, { configure: () => Effect.void }),
       Layer.succeed(DesktopClockFormat.DesktopClockFormat, { hourCycle: undefined }),
       Layer.mock(DesktopUpdates.DesktopUpdates, {
         configure: Effect.void,
+        isInstallActive: Effect.succeed(false),
         subscribe: Effect.succeed({
           latest: createInitialDesktopUpdateState(
             "0.0.0",
@@ -460,7 +461,7 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
           }),
         } as unknown as DesktopAppSettings.DesktopAppSettings["Service"]),
         Effect.provideService(DesktopLifecycle.DesktopLifecycle, {
-          register: Effect.void,
+          register: () => Effect.void,
           relaunch: () => Effect.void,
         }),
         Effect.provideService(DesktopClerk.DesktopClerk, {

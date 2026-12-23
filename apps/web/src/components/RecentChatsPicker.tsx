@@ -10,7 +10,14 @@ import { useNavigate } from "@tanstack/react-router";
 import type { LegendListRef } from "@legendapp/list/react";
 import { useGT, useMessages } from "gt-react";
 import { MessageSquareIcon } from "lucide-react";
-import { useEffect, useEffectEvent, useRef, useState, type KeyboardEvent } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from "react";
 
 import { isCommandPaletteOpen } from "../commandPaletteBus";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
@@ -26,7 +33,7 @@ import { useProjects, useVisibleThreadShells } from "../state/entities";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { buildThreadRouteParams } from "../threadRoutes";
-import { formatRelativeTimeLabel } from "../timestampFormat";
+import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
 import { useEnvironmentLookups } from "./CommandPaletteLookups";
 import {
   buildRecentChatEntries,
@@ -45,6 +52,7 @@ import {
 import { CommandPaletteContent } from "./CommandPaletteContent";
 import {
   CommandPaletteVirtualizedResults,
+  createPaletteHighlight,
   scrollCommandPaletteRowIntoView,
 } from "./CommandPaletteResults";
 import { CommandDialog, CommandDialogPopup } from "./ui/command";
@@ -167,6 +175,8 @@ function RecentChatsDialog(props: {
   const gt = useGT();
   const navigate = useNavigate();
   const { entries, showEnvironmentLabels } = useRecentChatEntries();
+  const messages = useMessages();
+  const [highlight] = useState(createPaletteHighlight);
   const [query, setQuery] = useState("");
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const listRef = useRef<LegendListRef | null>(null);
@@ -187,7 +197,7 @@ function RecentChatsDialog(props: {
       searchTerms: [entry.title, entry.projectTitle ?? "", entry.environmentLabel ?? ""],
       title: entry.title,
       description: descriptionParts.join(" · "),
-      timestamp: formatRelativeTimeLabel(new Date(entry.visitedAt).toISOString()),
+      timestamp: formatRelativeTimeLabel(new Date(entry.visitedAt).toISOString(), messages),
       icon: <MessageSquareIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         props.onClose();
@@ -209,6 +219,8 @@ function RecentChatsDialog(props: {
       : resolveInitialRecentChatKey(visibleEntries, props.currentThreadKey);
   const activeKey =
     selectedKey === null ? initialKey : resolveRecentChatActiveKey(visibleKeys, selectedKey);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- result rows subscribe to the highlight store instead of re-rendering with the list
+  useLayoutEffect(() => highlight.setState({ value: activeKey }), [activeKey, highlight]);
 
   const executeItem = (item: CommandPaletteActionItem | CommandPaletteSubmenuItem) => {
     if (item.kind !== "action" || item.disabled) return;
@@ -300,7 +312,7 @@ function RecentChatsDialog(props: {
         <CommandPaletteVirtualizedResults
           rows={resultRows.rows}
           listRef={listRef}
-          highlightedItemValue={activeKey}
+          highlight={highlight}
           isActionsOnly={false}
           keybindings={props.keybindings}
           onExecuteItem={executeItem}

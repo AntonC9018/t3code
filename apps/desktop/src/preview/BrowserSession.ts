@@ -64,6 +64,10 @@ const externalProtocolPromptUrl = (rawUrl: string | undefined): string | null =>
   }
 };
 
+// A Chrome User-Agent from a browser without Chrome's brands gets Google's full sign-in flow, which
+// rejects this browser as embedded after the email step. The Electron User-Agent gets the lite flow.
+const isGoogleSignInUrl = (url: string): boolean => url.startsWith("https://accounts.google.com/");
+
 const GREASE_CHARS = [" ", "(", ":", "-", ".", "/", ")", ";", "=", "?", "_"];
 const GREASE_VERSIONS = ["8", "99", "24"];
 
@@ -106,27 +110,6 @@ const isPotentiallyTrustworthy = (rawUrl: string): boolean => {
   } catch {
     return false;
   }
-};
-
-// Google refuses sign-in ("This browser or app may not be secure") from an engine that claims to be
-// Chrome without being it, yet accepts Electron's honest User-Agent.
-const HONEST_USER_AGENT_ORIGINS: ReadonlySet<string> = new Set(["https://accounts.google.com"]);
-const wantsHonestUserAgent = (rawUrl: string): boolean => {
-  try {
-    return HONEST_USER_AGENT_ORIGINS.has(new URL(rawUrl).origin);
-  } catch {
-    return false;
-  }
-};
-
-const withUserAgent = (
-  requestHeaders: Record<string, string>,
-  userAgent: string,
-): Record<string, string> => {
-  const headers = Object.fromEntries(
-    Object.entries(requestHeaders).filter(([name]) => name.toLowerCase() !== "user-agent"),
-  );
-  return { ...headers, "User-Agent": userAgent };
 };
 
 const MAX_PROMPT_URL_LENGTH = 300;
@@ -308,14 +291,6 @@ export const BrowserSessionGetSessionError = Schema.Union([
   BrowserSessionCreationError,
 ]);
 export type BrowserSessionGetSessionError = typeof BrowserSessionGetSessionError.Type;
-
-export const BrowserSessionError = Schema.Union([
-  BrowserSessionPartitionDerivationError,
-  BrowserSessionCreationError,
-  BrowserSessionStorageClearError,
-  BrowserSessionCacheClearError,
-]);
-export type BrowserSessionError = typeof BrowserSessionError.Type;
 
 export class BrowserSession extends Context.Service<
   BrowserSession,
@@ -719,9 +694,6 @@ ${{ url: truncateForPrompt(url) }}`),
     return `${prefix}${namespace === "profile" ? PROFILE_PARTITION_MARKER : ""}${Hex.encode(digest).slice(0, 20)}`;
   });
 
-  // Electron's own User-Agent, captured before the first preview session replaces the fallback.
-  let nativeUserAgent: string | undefined;
-
   const getSession = Effect.fn("BrowserSession.getSession")(function* (
     scope = "shared",
     persistent = true,
@@ -737,11 +709,10 @@ ${{ url: truncateForPrompt(url) }}`),
           // Sites refuse the app and Electron tokens. Workers read only the app-wide fallback, and a
           // page whose workers disagree with it fails Turnstile (600010), so a session override can't
           // do this. The app window's session follows the fallback too, so it is pinned first.
-          nativeUserAgent ??= app.userAgentFallback;
-          const honestUserAgent = nativeUserAgent;
-          const previewUserAgent = chromeUserAgent(honestUserAgent, process.versions.chrome);
-          if (app.userAgentFallback !== previewUserAgent) {
-            session.defaultSession.setUserAgent(honestUserAgent);
+          const nativeUserAgent = app.userAgentFallback;
+          const previewUserAgent = chromeUserAgent(nativeUserAgent, process.versions.chrome);
+          if (previewUserAgent !== nativeUserAgent) {
+            session.defaultSession.setUserAgent(nativeUserAgent);
             app.userAgentFallback = previewUserAgent;
           }
           const browserSession = session.fromPartition(partition);
@@ -952,21 +923,24 @@ ${{ url: truncateForPrompt(url) }}`),
             },
           );
           const clientHints = lowEntropyClientHints(process.versions.chrome, platform);
+          const electronUserAgent = session.defaultSession.getUserAgent();
           // Electron adds client hints to subresources only; sites that compare them across a session reject navigations without them.
           browserSession.webRequest.onBeforeSendHeaders(
             { urls: ["http://*/*", "https://*/*"] },
             ({ url, resourceType, requestHeaders }, callback) => {
-              if (wantsHonestUserAgent(url)) {
-                callback({ requestHeaders: withUserAgent(requestHeaders, honestUserAgent) });
-                return;
-              }
-              callback(
+              let next = requestHeaders;
+              if (
                 (resourceType === "mainFrame" || resourceType === "subFrame") &&
-                  !Object.keys(requestHeaders).some((name) => name.toLowerCase() === "sec-ch-ua") &&
-                  isPotentiallyTrustworthy(url)
-                  ? { requestHeaders: { ...requestHeaders, ...clientHints } }
-                  : {},
-              );
+                !Object.keys(requestHeaders).some((name) => name.toLowerCase() === "sec-ch-ua") &&
+                isPotentiallyTrustworthy(url)
+              ) {
+                next = { ...next, ...clientHints };
+              }
+              if (isGoogleSignInUrl(url)) {
+                const name = Object.keys(next).find((key) => key.toLowerCase() === "user-agent");
+                if (name !== undefined) next = { ...next, [name]: electronUserAgent };
+              }
+              callback(next === requestHeaders ? {} : { requestHeaders: next });
             },
           );
           return browserSession;
