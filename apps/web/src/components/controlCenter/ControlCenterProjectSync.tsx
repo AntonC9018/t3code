@@ -4,12 +4,12 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   isControlCenterProjectsError,
   type ControlCenterProjectSync,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/controlCenterProjects";
 import { T, useGT, useMessages } from "gt-react";
 import { CircleDashedIcon, TriangleAlertIcon } from "lucide-react";
 import { useEffect, useEffectEvent } from "react";

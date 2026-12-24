@@ -1,6 +1,7 @@
 import { T, Var, useGT } from "gt-react";
 import { Tooltip, TooltipTrigger, TooltipPopup } from "../ui/tooltip";
-import type { OrchestrationV2ProviderTurnTokenUsage, ProviderDriverKind } from "@t3tools/contracts";
+import type { OrchestrationV2ProviderTurnTokenUsage } from "@t3tools/contracts/orchestrationV2";
+import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { derivePromptCacheStatus } from "@t3tools/shared/promptCache";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { useNowAfter } from "~/hooks/useDeadline";

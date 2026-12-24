@@ -1,5 +1,5 @@
-import type { ThreadStructure } from "@t3tools/client-runtime/state/models";
-import type { ModelSelection } from "@t3tools/contracts";
+import type { ThreadOutline } from "@t3tools/client-runtime/state/models";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
   deriveSendPromptCacheStatus,
   promptCacheNeedsAcknowledgement,
@@ -9,7 +9,7 @@ import { toastManager } from "../ui/toast";
 
 /** Reads the clock at send time; call it from handlers so render stays pure. */
 export function sendNeedsPromptCacheAcknowledgement(
-  projection: ThreadStructure | null | undefined,
+  projection: ThreadOutline | null | undefined,
   modelSelection: ModelSelection,
 ): boolean {
   if (!projection) return false;

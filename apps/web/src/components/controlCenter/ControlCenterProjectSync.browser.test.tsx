@@ -1,12 +1,12 @@
 import { createMemoryHistory } from "@tanstack/react-router";
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
-  AuthSettingsWriteScope,
   CONTROL_CENTER_WS_METHODS,
   ControlCenterProjectsError,
-  ProjectId,
   type ControlCenterProjectSync,
   type ControlCenterSetProjectSyncInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/controlCenterProjects";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

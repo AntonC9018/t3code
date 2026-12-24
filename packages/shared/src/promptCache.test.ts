@@ -1,15 +1,14 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
   NodeId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderThreadId,
   ProviderTurnId,
   RunAttemptId,
   RunId,
   ThreadId,
-} from "@t3tools/contracts";
-import { DateTime } from "effect";
+} from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import * as DateTime from "effect/DateTime";
 import {
   derivePromptCacheStatus,
   deriveSendPromptCacheStatus,

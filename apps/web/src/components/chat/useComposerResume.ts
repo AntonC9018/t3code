@@ -1,14 +1,10 @@
 import { useMessages, msg } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
-import {
-  type EnvironmentId,
-  type ProviderInteractionMode,
-  type RunId,
-  type RuntimeMode,
-} from "@t3tools/contracts";
+import type { EnvironmentId, RunId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import type { ThreadStructure } from "@t3tools/client-runtime/state/models";
+import type { ThreadOutline } from "@t3tools/client-runtime/state/models";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -31,7 +27,7 @@ interface ComposerResumeInput {
   readonly routeThreadKey: string;
   readonly currentRouteThreadKeyRef: { readonly current: string | null };
   readonly activeThread: EnvironmentThreadShell | undefined;
-  readonly cacheProjection: ThreadStructure | null | undefined;
+  readonly cacheProjection: ThreadOutline | null | undefined;
   readonly resumableRunId: RunId | null;
   readonly hasHeldQueuedRuns: boolean;
   readonly canResume: boolean;

@@ -1,12 +1,12 @@
 import {
   isControlCenterProjectsError,
-  type ContextMenuItem,
   type ControlCenterProjectSync,
   type ControlCenterProjects,
   type ControlCenterProjectsError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/controlCenterProjects";
+import type { ContextMenuItem } from "@t3tools/contracts/ipc";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { mSource, msg } from "gt-react";
 
 import { type MessageResolver } from "../../i18n/messages";

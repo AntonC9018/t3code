@@ -513,6 +513,12 @@ const migrationEntries = [
   ],
   [180, "ScheduledTaskCreatedFrom", () => import("./Migrations/180_ScheduledTaskCreatedFrom.ts")],
   [181, "ContextHandoffWindowIndex", () => import("./Migrations/181_ContextHandoffWindowIndex.ts")],
+  [
+    182,
+    "ScopedMessageSearchThreadTriggers",
+    () => import("./Migrations/182_ScopedMessageSearchThreadTriggers.ts"),
+  ],
+  [183, "RefreshEscapeSearchText", () => import("./Migrations/183_RefreshEscapeSearchText.ts")],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
@@ -520,7 +526,7 @@ export const migrationManifest = migrationEntries.map(([id, name]) => [id, name]
 // Startup screens warn before steps that scan or rewrite every turn item, event, or message.
 const LONG_MIGRATION_IDS: ReadonlySet<number> = new Set([
   60, 62, 64, 66, 68, 69, 72, 74, 82, 83, 86, 87, 89, 93, 95, 96, 100, 132, 135, 136, 141, 151, 155,
-  163, 165, 167, 170,
+  163, 165, 167, 170, 183,
 ]);
 
 // The newest migration that can outlast the fixed 30-minute deadline of older service launchers on

@@ -1,10 +1,8 @@
 import { assert, describe, it } from "@effect/vitest";
-import {
-  ProviderInstanceId,
-  RunId,
-  type ServerProvider,
-  type OrchestrationV2TurnItem,
-} from "@t3tools/contracts";
+import { RunId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { firstPhaseItemOutcome, planRoute } from "./delegationRoutes.ts";
 
 describe("delegation routes", () => {

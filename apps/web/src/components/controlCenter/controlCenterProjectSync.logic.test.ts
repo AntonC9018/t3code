@@ -1,7 +1,10 @@
-import { ControlCenterProjectsError, type ControlCenterProjects } from "@t3tools/contracts";
+import {
+  ControlCenterProjectsError,
+  type ControlCenterProjects,
+} from "@t3tools/contracts/controlCenterProjects";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

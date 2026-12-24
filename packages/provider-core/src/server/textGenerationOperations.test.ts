@@ -1,5 +1,6 @@
+import { TextGenerationError } from "@t3tools/contracts/git";
 import { assert, it } from "@effect/vitest";
-import { ProviderInstanceId, TextGenerationError } from "@t3tools/contracts";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import { describe, expect } from "vite-plus/test";

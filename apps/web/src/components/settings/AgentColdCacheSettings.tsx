@@ -1,4 +1,4 @@
-import { AgentColdCachePolicy, DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts";
+import { AgentColdCachePolicy, DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import { msg, useGT, useMessages } from "gt-react";
 
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";

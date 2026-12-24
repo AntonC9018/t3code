@@ -1,11 +1,9 @@
 import { assert, describe, it } from "@effect/vitest";
-import {
-  MessageId,
-  RunId,
-  ThreadId,
-  type OrchestrationV2ServerCommand,
-  type OrchestrationV2ThreadProjection,
-} from "@t3tools/contracts";
+import { MessageId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2ServerCommand,
+  OrchestrationV2ThreadProjection,
+} from "@t3tools/contracts/orchestrationV2";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";

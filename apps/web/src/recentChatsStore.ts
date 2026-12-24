@@ -1,5 +1,8 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { type ScopedThreadRef, ScopedThreadRef as ScopedThreadRefSchema } from "@t3tools/contracts";
+import {
+  type ScopedThreadRef,
+  ScopedThreadRef as ScopedThreadRefSchema,
+} from "@t3tools/contracts/environment";
 import * as Schema from "effect/Schema";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";

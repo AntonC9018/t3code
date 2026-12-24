@@ -1,4 +1,5 @@
-import type { ModelSelection, ProviderInstanceId } from "@t3tools/contracts";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { mSource, msg } from "gt-react";
 import { type MessageResolver } from "../../i18n/messages";
 import { getFormattingLocale } from "../../i18n/runtime";

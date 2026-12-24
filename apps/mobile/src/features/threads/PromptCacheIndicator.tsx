@@ -1,4 +1,4 @@
-import type { OrchestrationV2ThreadShell } from "@t3tools/contracts";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import { derivePromptCacheStatus } from "@t3tools/shared/promptCache";
 import { useGT } from "gt-react-native";
 import { useNowAfter, useNowMinuteMs } from "../../lib/clock";

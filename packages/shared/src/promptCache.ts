@@ -1,12 +1,12 @@
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type {
-  ModelSelection,
   OrchestrationV2ProviderThread,
   OrchestrationV2ProviderTurn,
   OrchestrationV2ProviderTurnTokenUsage,
   OrchestrationV2Run,
   OrchestrationV2RunAttempt,
-} from "@t3tools/contracts";
-import { DateTime } from "effect";
+} from "@t3tools/contracts/orchestrationV2";
+import * as DateTime from "effect/DateTime";
 import { draftModelPickMatchesThread } from "./model.ts";
 
 export type PromptCacheStatus = {

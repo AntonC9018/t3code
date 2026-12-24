@@ -4,7 +4,7 @@ import {
   CONTROL_CENTER_WS_METHODS,
   type ControlCenterProjects as ControlCenterProjectsSnapshot,
   type ControlCenterSetProjectSyncInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/controlCenterProjects";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { fromJsonStringPretty } from "@t3tools/shared/schemaJson";

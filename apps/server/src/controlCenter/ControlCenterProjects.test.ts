@@ -1,12 +1,12 @@
 import {
   AuthOrchestrationReadScope,
   AuthSettingsWriteScope,
-  CONTROL_CENTER_WS_METHODS,
-  ProjectId,
-  WsRpcGroup,
-  clientRpcRequiredScopes,
   mcpClientScopes,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
+import { clientRpcRequiredScopes } from "@t3tools/contracts/clientRpcPermissions";
+import { CONTROL_CENTER_WS_METHODS } from "@t3tools/contracts/controlCenterProjects";
+import { WsRpcGroup } from "@t3tools/contracts/rpc";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";

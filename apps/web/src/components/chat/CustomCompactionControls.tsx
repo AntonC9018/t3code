@@ -2,7 +2,7 @@ import { useContext, useState } from "react";
 import { T, useGT, useMessages } from "gt-react";
 import { randomUUID } from "~/lib/utils";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   describeCompactionProgress,
@@ -11,10 +11,10 @@ import {
 import {
   CommandId,
   type EnvironmentId,
-  type ModelSelection,
   type ProjectId,
   type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { createModelSelection } from "@t3tools/shared/model";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { useEnvironmentSettings, useUpdateEnvironmentSettings } from "~/hooks/useSettings";

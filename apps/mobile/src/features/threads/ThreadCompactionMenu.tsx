@@ -9,14 +9,9 @@ import {
   describeCompactionProgress,
   describeCustomCompactionFailure,
 } from "@t3tools/client-runtime/handoff";
-import {
-  CommandId,
-  MessageId,
-  isProviderTextGenerationCapable,
-  type EnvironmentId,
-  type ModelSelection,
-  type ServerConfig,
-} from "@t3tools/contracts";
+import { CommandId, MessageId, type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { isProviderTextGenerationCapable, type ServerConfig } from "@t3tools/contracts/server";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 import * as Cause from "effect/Cause";
 import { useRef, useState } from "react";

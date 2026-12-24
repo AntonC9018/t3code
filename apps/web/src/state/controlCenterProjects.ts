@@ -2,7 +2,8 @@ import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
 } from "@t3tools/client-runtime/state/runtime";
-import { CONTROL_CENTER_WS_METHODS, type EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { CONTROL_CENTER_WS_METHODS } from "@t3tools/contracts/controlCenterProjects";
 import * as Effect from "effect/Effect";
 
 import { connectionAtomRuntime } from "../connection/runtime";

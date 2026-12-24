@@ -1,14 +1,12 @@
+import { ContextHandoffId, ProviderThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import {
-  ContextHandoffId,
   OrchestrationV2CompactContextError,
-  ProviderThreadId,
-  TurnItemId,
   type OrchestrationV2CompactionProgress,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2Run,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2RpcSchemas,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
