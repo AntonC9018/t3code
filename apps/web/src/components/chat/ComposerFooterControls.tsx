@@ -207,7 +207,6 @@ export const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryA
   compact: boolean;
   canOperateThread: boolean;
   activeContextWindow: ContextWindowSnapshot | null;
-  customCompaction?: React.ReactNode;
   cacheIndicator?: React.ReactNode;
   reserveContextWindowMeter: boolean;
   activeThreadModelDisplayName: string | null;
@@ -250,10 +249,9 @@ export const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryA
 }) {
   return (
     <>
-      {props.activeContextWindow || props.customCompaction ? (
+      {props.activeContextWindow ? (
         <ContextWindowMeter
           usage={props.activeContextWindow}
-          customCompaction={props.customCompaction}
           modelDisplayName={props.activeThreadModelDisplayName}
           onCompact={props.onCompactContext}
           compactDisabled={props.compactDisabled}

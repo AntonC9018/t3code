@@ -146,7 +146,7 @@ type HistoryItem =
   | (Pick<OrchestrationV2TurnItem, "id" | "runId" | "ordinal"> & { readonly unread: true });
 
 /** Items from the latest custom-compaction boundary on; `items` must be chronological. */
-export function sinceLastCustomCompaction<Item extends HistoryItem>(
+function sinceLastCustomCompaction<Item extends HistoryItem>(
   items: ReadonlyArray<Item>,
 ): ReadonlyArray<Item> {
   const boundary = items.findLastIndex(

@@ -1,5 +1,4 @@
 import * as AgentColdCachePolicy from "./AgentColdCachePolicy.ts";
-import * as CustomCompactionService from "./CustomCompactionService.ts";
 import * as WorktreeBranchSync from "./WorktreeBranchSync.ts";
 import * as GuestShareService from "../guest/GuestShareService.ts";
 import * as UsageLimitRecoveryWorker from "./UsageLimitRecoveryWorker.ts";
@@ -312,21 +311,9 @@ const layerThreadLaunchProvided = ThreadLaunchService.layer.pipe(
 const layerSecretRequestsProvided = SecretRequests.layer.pipe(
   Layer.provide(layerThreadManagementProvided),
 );
-const layerCustomCompactionProvided = CustomCompactionService.layer.pipe(
-  Layer.provide(
-    Layer.mergeAll(
-      layerThreadManagementProvided,
-      ProjectStore.layer,
-      ThreadCommandExecutor.layer,
-      EffectOutbox.layer,
-      layerEventSink,
-      IdAllocator.layer,
-    ),
-  ),
-);
 /** The thread service agents, workflows, and scheduled tasks see, with the cold-cache policy on sends. */
 const layerAgentThreadManagementProvided = AgentColdCachePolicy.layer.pipe(
-  Layer.provide(Layer.mergeAll(layerThreadManagementProvided, layerCustomCompactionProvided)),
+  Layer.provide(layerThreadManagementProvided),
 );
 const layerThreadImportProvided = ThreadImportService.layer.pipe(
   Layer.provide(Layer.merge(layerEventSink, layerThreadManagementProvided)),
@@ -443,7 +430,6 @@ export const layerCore = Layer.mergeAll(
   layerMcpAppRequestsProvided,
   layerMcpSignInProvided,
   layerAgentThreadManagementProvided,
-  layerCustomCompactionProvided,
   layerEffectWorkerProvided,
   layerProviderSessionManagerProvided,
   layerProviderAuthServiceProvided,

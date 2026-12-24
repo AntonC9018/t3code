@@ -1,6 +1,5 @@
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type {
-  OrchestrationV2CompactionProgress,
   OrchestrationV2ModelSwitch,
   OrchestrationV2Run,
   OrchestrationV2TurnItem,
@@ -13,9 +12,6 @@ import {
   getProviderOptionCurrentValue,
 } from "@t3tools/shared/model";
 
-import { mSource, msg, type M } from "gt-i18n";
-
-import { isTransportConnectionErrorMessage } from "./errors/transport.ts";
 import { isReasoningSelect } from "./modelTraits.ts";
 import { resolveModelShortName } from "./providerClients.ts";
 import type { ThreadStructure } from "./state/models.ts";
@@ -120,54 +116,6 @@ function latestRunModelBefore(
     if (latest === undefined || run.ordinal > latest.ordinal) latest = run;
   }
   return latest?.modelSelection.model;
-}
-
-/**
- * Compaction runs on the server even when the waiting client disconnects, so a lost connection
- * does not mean it failed; retrying with the same command id rejoins the running compaction.
- */
-export function describeCustomCompactionFailure(
-  cause: unknown,
-  resolve: M = mSource,
-): {
-  readonly message: string;
-  readonly connectionLost: boolean;
-  readonly cancelled: boolean;
-} {
-  const tag =
-    typeof cause === "object" && cause !== null && "_tag" in cause ? String(cause._tag) : "";
-  const message = cause instanceof Error ? cause.message : "";
-  const cancelled =
-    tag === "OrchestrationV2CompactContextError" &&
-    (cause as { readonly reason?: unknown }).reason === "cancelled";
-  if (
-    message.length > 0 &&
-    !isTransportConnectionErrorMessage(`${tag} ${message}`) &&
-    !isTransportConnectionErrorMessage(message)
-  ) {
-    return { message, connectionLost: false, cancelled };
-  }
-  return {
-    message: resolve(
-      msg(
-        "Lost the connection while waiting. The compaction may still finish; check the timeline.",
-      ),
-    ),
-    connectionLost: true,
-    cancelled: false,
-  };
-}
-
-export function describeCompactionProgress(
-  progress: OrchestrationV2CompactionProgress,
-  resolve: M = mSource,
-): string {
-  if (progress.totalParts === 0) return resolve(msg("Reading the conversation…"));
-  const part = Math.min(progress.completedParts + 1, progress.totalParts);
-  const total = progress.totalParts;
-  return progress.pass === 1
-    ? resolve(msg`Summarizing part ${{ part }} of ${{ total }}…`)
-    : resolve(msg`Merging summaries, part ${{ part }} of ${{ total }}…`);
 }
 
 export interface ModelSwitchChange {

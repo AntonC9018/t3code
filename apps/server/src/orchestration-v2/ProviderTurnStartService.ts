@@ -1343,8 +1343,8 @@ export const layer: Layer.Layer<
                 retryable: false,
                 message:
                   status.state === "expired"
-                    ? "Claude's prompt cache has expired. Compact with another model or explicitly send anyway once to allow an uncached read."
-                    : "Claude's prompt cache status is unknown. Compact with another model or explicitly send anyway once to allow an uncached read.",
+                    ? "Claude's prompt cache has expired. Explicitly send anyway once to allow an uncached read."
+                    : "Claude's prompt cache status is unknown. Explicitly send anyway once to allow an uncached read.",
               }),
             },
           });

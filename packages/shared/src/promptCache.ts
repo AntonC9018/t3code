@@ -9,10 +9,13 @@ import type {
 import * as DateTime from "effect/DateTime";
 import { draftModelPickMatchesThread } from "./model.ts";
 
+export const COLD_CACHE_ACK_MIN_TOKENS = 80_000;
+
 export type PromptCacheStatus = {
   readonly state: "fresh" | "warm" | "expiring" | "expired" | "unknown" | "unsupported";
   readonly expiresAtMs?: number;
   readonly remainingMs?: number;
+  readonly usedTokens?: number;
 };
 
 /**
@@ -31,18 +34,26 @@ export function derivePromptCacheStatus(input: {
     | undefined;
   readonly nowMs: number;
   readonly hasContext: boolean;
+  readonly usedTokens?: number;
 }): PromptCacheStatus {
+  const usedTokens =
+    input.usedTokens !== undefined && Number.isFinite(input.usedTokens) && input.usedTokens >= 0
+      ? input.usedTokens
+      : undefined;
+  const withTokens = (status: PromptCacheStatus): PromptCacheStatus =>
+    usedTokens === undefined ? status : { ...status, usedTokens };
   if (input.driver !== "claudeAgent") return { state: "unsupported" };
-  if (!input.hasContext) return { state: "fresh" };
+  if (!input.hasContext) return withTokens({ state: "fresh" });
   const expiresAtMs = Date.parse(input.usage?.promptCacheExpiresAt ?? "");
-  if (!Number.isFinite(expiresAtMs) || !Number.isFinite(input.nowMs)) return { state: "unknown" };
+  if (!Number.isFinite(expiresAtMs) || !Number.isFinite(input.nowMs))
+    return withTokens({ state: "unknown" });
   const remainingMs = Math.max(0, expiresAtMs - input.nowMs);
   const warningMs = Math.min(5 * 60_000, (input.usage?.promptCacheTtlMs ?? 25 * 60_000) / 5);
-  return {
+  return withTokens({
     state: remainingMs === 0 ? "expired" : remainingMs <= warningMs ? "expiring" : "warm",
     expiresAtMs,
     remainingMs,
-  };
+  });
 }
 
 export function deriveThreadPromptCacheStatus(input: {
@@ -109,11 +120,13 @@ export function deriveThreadPromptCacheStatus(input: {
     );
   const sameSelection =
     latestRun && samePromptCacheSelection(latestRun.modelSelection, input.modelSelection);
+  const usedTokens = thread.contextUsage?.usedTokens;
   return derivePromptCacheStatus({
     driver: thread.driver,
     usage: sameSelection ? latest?.tokenUsage : undefined,
     hasContext,
     nowMs: input.nowMs,
+    ...(usedTokens === undefined ? {} : { usedTokens }),
   });
 }
 
@@ -175,5 +188,9 @@ export function deriveSendPromptCacheStatus(
 }
 
 export function promptCacheNeedsAcknowledgement(status: PromptCacheStatus): boolean {
-  return status.state === "expired" || status.state === "unknown";
+  if (status.state !== "expired" && status.state !== "unknown") return false;
+  if (status.usedTokens !== undefined && status.usedTokens < COLD_CACHE_ACK_MIN_TOKENS) {
+    return false;
+  }
+  return true;
 }

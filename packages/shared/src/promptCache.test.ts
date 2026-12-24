@@ -10,6 +10,7 @@ import {
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import {
+  COLD_CACHE_ACK_MIN_TOKENS,
   derivePromptCacheStatus,
   deriveSendPromptCacheStatus,
   deriveThreadPromptCacheStatus,
@@ -52,6 +53,33 @@ describe("prompt cache protection", () => {
     });
     expect(expired.state).toBe("expired");
     expect(promptCacheNeedsAcknowledgement(expired)).toBe(true);
+    expect(
+      promptCacheNeedsAcknowledgement(
+        derivePromptCacheStatus({
+          ...base,
+          usage: { promptCacheExpiresAt: "2026-11-01T00:00:00Z" },
+          usedTokens: COLD_CACHE_ACK_MIN_TOKENS - 1,
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      promptCacheNeedsAcknowledgement(
+        derivePromptCacheStatus({
+          ...base,
+          usage: { promptCacheExpiresAt: "2026-11-01T00:00:00Z" },
+          usedTokens: COLD_CACHE_ACK_MIN_TOKENS,
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      promptCacheNeedsAcknowledgement(
+        derivePromptCacheStatus({
+          ...base,
+          usage: undefined,
+          usedTokens: COLD_CACHE_ACK_MIN_TOKENS - 1,
+        }),
+      ),
+    ).toBe(false);
     expect(derivePromptCacheStatus({ ...base, hasContext: false }).state).toBe("fresh");
     expect(derivePromptCacheStatus({ ...base, driver: "codex" }).state).toBe("unsupported");
   });

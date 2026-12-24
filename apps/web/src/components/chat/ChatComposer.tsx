@@ -1,4 +1,3 @@
-import { CustomCompactionControls } from "./CustomCompactionControls";
 import { copySnapshot } from "./copySnapshot";
 import { composerRequiresModifier } from "@t3tools/client-runtime/composer-shortcut-context";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
@@ -595,7 +594,6 @@ export interface ChatComposerProps {
   contextWindowProviderThread: ThreadStructure["providerThreads"][number] | null | undefined;
   threadDetailLoading?: boolean;
   compactThreadUnavailable: boolean;
-  customCompactionUnavailable?: boolean;
   compactDisabled: boolean;
   compactDisabledReason?: string | null;
 
@@ -5579,16 +5577,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                         usage={contextWindowLiveUsage}
                         hasContext={contextWindowProviderThread?.nativeThreadRef != null}
                       />
-                    }
-                    customCompaction={
-                      activeThreadId && routeKind !== "draft" ? (
-                        <CustomCompactionControls
-                          environmentId={environmentId}
-                          threadId={activeThreadId}
-                          projectId={props.activeProjectId}
-                          disabled={props.customCompactionUnavailable ?? compactThreadUnavailable}
-                        />
-                      ) : undefined
                     }
                     reserveContextWindowMeter={reserveContextWindowMeter}
                     activeThreadModelDisplayName={activeThreadModelDisplayName}

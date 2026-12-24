@@ -169,11 +169,6 @@ const COLD_CACHE_CHOICES: ReadonlyArray<{
     label: msg("Allow the uncached read"),
     description: msg("Claude rereads the whole context, which uses more of your limits."),
   },
-  {
-    mode: "compact",
-    label: msg("Compact with another model first"),
-    description: msg("Uses the model last chosen in the compaction menu."),
-  },
 ];
 
 // Only servers with thread auto-settlement store these, so other targets get the rest of a patch.

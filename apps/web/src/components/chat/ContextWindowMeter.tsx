@@ -25,7 +25,6 @@ function formatPercentage(value: number | null): string | null {
 
 export function ContextWindowMeter(props: {
   usage: ContextWindowSnapshot | null;
-  customCompaction?: ReactNode;
   cacheIndicator?: ReactNode;
   modelDisplayName?: string | null;
   onCompact?: (() => void) | undefined;
@@ -63,7 +62,7 @@ export function ContextWindowMeter(props: {
       <PopoverTrigger
         openOnHover
         delay={150}
-        closeDelay={onCompact || props.customCompaction ? 150 : 0}
+        closeDelay={onCompact ? 150 : 0}
         render={
           <Button
             size="icon-sm"
@@ -202,7 +201,6 @@ export function ContextWindowMeter(props: {
               ) : null}
             </>
           ) : null}
-          {props.customCompaction}
         </div>
       </PopoverPopup>
     </Popover>
