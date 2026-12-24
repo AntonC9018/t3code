@@ -2812,6 +2812,7 @@ const make = Effect.gen(function* () {
 
   type Delegation = {
     readonly scope: McpThreadInvocationScope;
+    /** What the child inherits: the parent, or the parent placed at another project's root. */
     readonly parent: Pick<OrchestrationV2ThreadProjection, "thread">;
     readonly parentRun: OrchestrationV2Run & { readonly rootNodeId: NodeId };
     readonly input: OrchestratorMcpDelegateTaskInput;
@@ -2850,7 +2851,7 @@ const make = Effect.gen(function* () {
           Effect.mapError((error) =>
             failure(
               "invalid_request",
-              `${error.detail} Use isolation "shared" to work in the parent's folder.`,
+              `${error.detail} Use isolation "shared" to work without a new checkout.`,
             ),
           ),
         );
@@ -2883,7 +2884,10 @@ const make = Effect.gen(function* () {
         })
         .pipe(
           Effect.mapError(() =>
-            failure("invalid_request", "Unable to resolve the parent checkout commit."),
+            failure(
+              "invalid_request",
+              "Unable to resolve the commit to start the child checkout from.",
+            ),
           ),
         );
       // Launch preparation creates the worktree from the project root, so a
@@ -2933,6 +2937,7 @@ const make = Effect.gen(function* () {
         parentThreadId: scope.thread.threadId,
         parentRunId: parentRun.id,
         parentNodeId: parentRun.rootNodeId,
+        projectId: parent.thread.projectId,
         task: taskPrompt(input),
         ...(delegation.title === undefined ? {} : { title: delegation.title }),
         modelSelection: target.modelSelection,
@@ -3951,19 +3956,10 @@ const make = Effect.gen(function* () {
           ? awaitTask(scope, taskId, taskId, input.timeoutMs)
           : readTask(scope, taskId, false, true);
       }
-      const { scope, parent } = yield* loadThreadCaller(callerScope, "delegate_task");
-      if (
-        input.target?.projectId !== undefined &&
-        input.target.projectId !== parent.thread.projectId
-      ) {
-        return yield* failure(
-          "invalid_request",
-          "A local task runs in this thread's project. Omit target.projectId, or pass target.environmentId to run it in that environment's project.",
-        );
-      }
+      const { scope, parent: caller } = yield* loadThreadCaller(callerScope, "delegate_task");
       const parentRun =
-        ThreadManagementService.latestActiveRun(parent) ??
-        (yield* backgroundSubagentRun(scope, parent.thread.id));
+        ThreadManagementService.latestActiveRun(caller) ??
+        (yield* backgroundSubagentRun(scope, caller.thread.id));
       if (
         parentRun === undefined ||
         parentRun.rootNodeId === null ||
@@ -3973,6 +3969,12 @@ const make = Effect.gen(function* () {
           "parent_not_active",
           "Delegated tasks require an active run owned by this MCP provider session.",
         );
+      }
+      const projectId = input.target?.projectId ?? caller.thread.projectId;
+      let parent: Delegation["parent"] = caller;
+      if (projectId !== caller.thread.projectId) {
+        yield* requireProject(projectId);
+        parent = { thread: { ...caller.thread, projectId, branch: null, worktreePath: null } };
       }
       const providers = yield* loadProviders;
       const key = yield* requestKey(input.clientRequestId);

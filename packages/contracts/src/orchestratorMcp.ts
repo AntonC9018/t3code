@@ -158,11 +158,16 @@ const ROUTE_EXCLUSIVE_TARGET_KEYS = [
   "driverKind",
   "model",
   "environmentId",
-  "projectId",
 ] as const;
 
 export const OrchestratorMcpDelegateTarget = Schema.Struct({
   ...OrchestratorMcpTarget.fields,
+  projectId: Schema.optional(
+    ProjectId.annotate({
+      description:
+        "Project to run in, from `t3_project_list`. Default: yours, or with `environmentId` the one there with your repository. Another project's child starts from its root checkout, not yours.",
+    }),
+  ),
   route: Schema.optional(
     TrimmedNonEmptyString.annotate({
       description:

@@ -11926,6 +11926,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         });
       }
 
+      const childProjectId = command.projectId ?? parentProjection.thread.projectId;
+      const inOtherProject = childProjectId !== parentProjection.thread.projectId;
+      if (inOtherProject) {
+        const project = yield* projects.get(childProjectId).pipe(mapDispatchError(command));
+        if (Option.isNone(project) || project.value.deletedAt !== null) {
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: `Project ${childProjectId} was not found.`,
+          });
+        }
+      }
       const targetAdapter = yield* providerAdapters.get(command.modelSelection.instanceId).pipe(
         Effect.mapError(
           (cause) =>
@@ -11971,7 +11983,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }),
         runtimeMode: command.runtimeMode,
         interactionMode: command.interactionMode,
-        ...(command.workspaceStrategy === undefined ? {} : { branch: null, worktreePath: null }),
+        projectId: childProjectId,
+        ...(command.workspaceStrategy === undefined && !inOtherProject
+          ? {}
+          : { branch: null, worktreePath: null }),
       };
       const task: OrchestrationV2Subagent = {
         id: taskNodeId,

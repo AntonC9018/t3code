@@ -2863,6 +2863,121 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       ),
   );
 
+  it.effect.each(["shared", "worktree"] as const)(
+    "a %s child sent to another local project starts from that project's root",
+    (isolation) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const git = yield* GitVcsDriver.GitVcsDriver;
+          const otherProjectId = ProjectId.make("project:mcp-other");
+          const workspaceRoot = yield* fileSystem.realPath(
+            yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-mcp-delegate-project-" }),
+          );
+          for (const args of [
+            ["init", "-b", "main"],
+            ["config", "user.email", "delegate@example.test"],
+            ["config", "user.name", "Delegate"],
+            ["commit", "--allow-empty", "-m", "main"],
+          ]) {
+            yield* git.execute({ operation: "delegate-project-test", cwd: workspaceRoot, args });
+          }
+          const { commitSha } = yield* git.resolveCommit({ cwd: workspaceRoot, revision: "HEAD" });
+          const commands: Array<OrchestrationV2ServerCommand> = [];
+          const task = makeSubagent({
+            id: taskId,
+            threadId: parentThreadId,
+            childThreadId,
+            providerInstanceId: codexInstanceId,
+            model: "gpt-5.4",
+            status: "running",
+          });
+          yield* Effect.gen(function* () {
+            const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+            const delegate = (projectId: ProjectId, environmentId?: EnvironmentId) =>
+              service.delegateTask(scope, {
+                task: "Review the other project.",
+                target: { projectId, ...(environmentId === undefined ? {} : { environmentId }) },
+                isolation,
+                mode: "async",
+              });
+            const missing = yield* delegate(ProjectId.make("project:missing")).pipe(Effect.flip);
+            assert.include(missing.message, "project:missing was not found");
+            assert.lengthOf(commands, 0);
+
+            yield* delegate(otherProjectId);
+            yield* delegate(otherProjectId, scope.environmentId);
+            assert.lengthOf(commands, 2);
+            for (const command of commands) {
+              assert.equal(command.type, "delegated_task.request");
+              if (command.type !== "delegated_task.request") continue;
+              assert.equal(command.projectId, otherProjectId);
+              assert.deepEqual(
+                command.workspaceStrategy,
+                isolation === "shared"
+                  ? undefined
+                  : { type: "worktree", baseRef: commitSha, startFromOrigin: false },
+              );
+            }
+          }).pipe(
+            Effect.provide(
+              layerOrchestratorMcp({
+                providers: [
+                  providerSnapshot({
+                    instanceId: codexInstanceId,
+                    driver: ProviderDriverKind.make("codex"),
+                    model: "gpt-5.4",
+                  }),
+                ],
+                adapterInstanceIds: [codexInstanceId],
+                wrapThreads: (real) =>
+                  ThreadManagementService.ThreadManagementService.of({
+                    ...real,
+                    hasReceipt: () => Effect.succeed(false),
+                    getThreadRecords: (threadId) => {
+                      const parent = parentProjection(commands.length > 0 ? [task] : []);
+                      return Effect.succeed(
+                        threadId === parentThreadId
+                          ? {
+                              ...parent,
+                              thread: {
+                                ...parent.thread,
+                                worktreePath: "/work/parent-checkout",
+                                branch: "feature/parent",
+                              },
+                            }
+                          : childProjection,
+                      );
+                    },
+                    dispatch: (command) =>
+                      Effect.sync(() => {
+                        commands.push(command);
+                        return { sequence: 1, storedEvents: [subagentUpdatedEvent(1, task)] };
+                      }),
+                  }),
+                wrapProjects: (real) =>
+                  ProjectService.ProjectService.of({
+                    ...real,
+                    getById: (id) =>
+                      Effect.succeed(
+                        id === otherProjectId
+                          ? Option.some(makeProject({ id, title: "other", workspaceRoot }))
+                          : Option.none(),
+                      ),
+                  }),
+                wrapThreadLaunch: (real) =>
+                  ThreadLaunchService.ThreadLaunchService.of({
+                    ...real,
+                    isNonGitProject: () => Effect.succeed(false),
+                    childWorktreeRepositories: () => Effect.undefined,
+                  }),
+              }),
+            ),
+          );
+        }),
+      ),
+  );
+
   // Past TASK_FOLDER_DEFAULT_REPOSITORIES_MAX the launch's default selection takes none,
   // and delegate_task cannot name repositories, so a Git-root project must pass them itself.
   it.effect(

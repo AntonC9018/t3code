@@ -4092,6 +4092,77 @@ it.effect("snoozes a thread without reading its finished runs or answered reques
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("a child delegated to another project leaves its parent's checkout", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const sql = yield* SqlClient.SqlClient;
+    const parentThreadId = ThreadId.make("thread:delegate-elsewhere");
+    const targetProjectId = ProjectId.make("project:delegate-target");
+    const nowIso = DateTime.formatIso(yield* DateTime.now);
+    yield* sql`INSERT INTO projection_projects (
+        project_id, title, has_custom_title, workspace_root, default_model_selection_json,
+        default_thread_env_mode, auto_pull, favicon_path, project_icon_json, scripts_json,
+        tracked_folders_json, pinned_at, archived_at, created_at, updated_at, deleted_at
+      ) VALUES (
+        ${targetProjectId}, 'Target', 0, ${process.cwd()}, NULL,
+        'local', 0, NULL, NULL, '[]',
+        '[]', NULL, NULL, ${nowIso}, ${nowIso}, NULL
+      )`;
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("create-delegate-elsewhere"),
+      threadId: parentThreadId,
+      projectId: ProjectId.make("project:delegate-source"),
+      title: "Parent",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: "feature/parent",
+      worktreePath: "/work/parent-checkout",
+      createdBy: "user",
+      creationSource: "web",
+    });
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make("start-delegate-elsewhere"),
+      threadId: parentThreadId,
+      messageId: MessageId.make("message:delegate-elsewhere"),
+      text: "Delegate the work",
+      attachments: [],
+      dispatchMode: { type: "start_immediately" },
+      createdBy: "user",
+      creationSource: "web",
+    });
+    const parentRun = (yield* projections.getThreadRecords(parentThreadId, ["runs"])).runs[0]!;
+    const delegate = (projectId: ProjectId) =>
+      orchestrator.dispatch({
+        type: "delegated_task.request",
+        commandId: CommandId.make(`delegate:${projectId}`),
+        parentThreadId,
+        parentRunId: parentRun.id,
+        parentNodeId: parentRun.rootNodeId!,
+        projectId,
+        task: "Do the work",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        createdBy: "agent",
+        creationSource: "mcp",
+      });
+    assert.isTrue(Exit.isFailure(yield* Effect.exit(delegate(ProjectId.make("project:missing")))));
+
+    yield* delegate(targetProjectId);
+    const { subagents } = yield* projections.getThreadRecords(parentThreadId, ["subagents"]);
+    assert.lengthOf(subagents, 1);
+    const child = yield* projections.getThread(subagents[0]!.childThreadId!);
+    assert.deepEqual(
+      [child.projectId, child.worktreePath, child.branch, child.lineage.parentThreadId],
+      [targetProjectId, null, null, parentThreadId],
+    );
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("control and workspace commands do not read finished runs or answered requests", () =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;

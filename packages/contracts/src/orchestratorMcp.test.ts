@@ -17,15 +17,19 @@ describe("orchestrator MCP contracts", () => {
     expect(
       decodeDelegateTaskInput({
         task: "Inspect",
-        target: { route: "cheap-scan", privacy: "public", options: { effort: "medium" } },
-      }).target?.route,
-    ).toBe("cheap-scan");
+        target: {
+          route: "cheap-scan",
+          projectId: "project",
+          privacy: "public",
+          options: { effort: "medium" },
+        },
+      }).target,
+    ).toMatchObject({ route: "cheap-scan", projectId: "project" });
     for (const explicit of [
       { model: "m" },
       { providerInstanceId: "codex" },
       { driverKind: "codex" },
       { environmentId: "remote" },
-      { projectId: "project" },
     ]) {
       expect(() =>
         decodeDelegateTaskInput({ task: "Inspect", target: { route: "cheap-scan", ...explicit } }),
