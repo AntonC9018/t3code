@@ -80,10 +80,9 @@ export function ThreadCompactionMenu(props: {
       }
     } catch (cause) {
       reportError({ cause: Cause.die(cause) });
-    } finally {
-      pending.current = false;
-      setCompacting(false);
     }
+    pending.current = false;
+    setCompacting(false);
   };
   const choose = (id: string) => {
     if (id !== "native") return;
