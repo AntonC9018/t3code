@@ -8641,14 +8641,15 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           if (!threads.length) return yield* new ProjectionStoreThreadNotFoundError({ threadId });
         }
         if (runIds?.length === 0) return;
-        const eligible = sql`(type IN ${sql.literal(HANDOFF_HISTORY_ITEM_TYPES_LIST)} OR (type = 'handoff' AND json_extract(payload_json, '$.compactionModelSelection') IS NOT NULL))`;
+        const historyType = sql`type IN ${sql.literal(HANDOFF_HISTORY_ITEM_TYPES_LIST)}`;
+        const customCompaction = sql`type = 'handoff' AND json_extract(payload_json, '$.compactionModelSelection') IS NOT NULL`;
         if (!("leaveOut" in options)) {
           const keys = yield* sql<{ readonly rowid: number; readonly bytes: number }>`
             SELECT rowid, octet_length(payload_json) AS bytes
             FROM orchestration_v2_projection_turn_items
               ${mode === "turn-start" && runIds !== undefined ? sql`INDEXED BY orchestration_v2_projection_turn_items_thread_run_idx` : sql``}
             WHERE thread_id = ${threadId}
-              ${mode === "turn-start" ? sql`AND ${eligible}` : sql``}
+              ${mode === "turn-start" ? sql`AND (${historyType} OR (${customCompaction}))` : sql``}
               ${runIds === undefined ? sql`` : turnItemRunIdsMatch(threadId, runIds)}
             ORDER BY ${runIds === undefined ? sql`ordinal` : sql`+ordinal`} ASC, turn_item_id ASC
           `;
@@ -8669,7 +8670,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           readonly eligible: number;
         }>`
           SELECT rowid, turn_item_id, run_id, type, ordinal,
-            ${mode === "switch" ? eligible : sql`1`} AS eligible
+            ${mode === "switch" ? historyType : sql`1`} AS eligible
           FROM orchestration_v2_projection_turn_items
             ${seeksRuns ? sql`INDEXED BY orchestration_v2_projection_turn_items_fold_run_idx` : sql`INDEXED BY orchestration_v2_projection_turn_items_window_ordinal_idx`}
           WHERE thread_id = ${threadId} AND inline_work_output >= 0
@@ -8677,7 +8678,22 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           ORDER BY ordinal ASC, turn_item_id ASC
         `;
         const past = toolRowsPastHandoff(rows);
-        const wanted = rows.filter((row) => row.eligible === 1 && !past.has(row));
+        // Telling custom compactions apart takes the payload, which the covering index lacks.
+        const handoffRowIds = rows.flatMap((row) =>
+          row.eligible === 0 && row.type === "handoff" ? [row.rowid] : [],
+        );
+        const customCompactions =
+          handoffRowIds.length === 0
+            ? []
+            : yield* sql<{ readonly rowid: number }>`
+                SELECT rowid FROM orchestration_v2_projection_turn_items
+                WHERE rowid IN (SELECT value FROM json_each(${encodeRowIdList(handoffRowIds)}))
+                  AND ${customCompaction}
+              `;
+        const customCompactionRowIds = new Set(customCompactions.map((row) => row.rowid));
+        const wanted = rows.filter(
+          (row) => (row.eligible === 1 || customCompactionRowIds.has(row.rowid)) && !past.has(row),
+        );
         const sizes =
           wanted.length === 0
             ? []
