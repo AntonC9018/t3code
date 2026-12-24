@@ -49,6 +49,7 @@ import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -3637,6 +3638,43 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             .pipe(Effect.flip);
           assert.equal(rejected.code, "runtime_mode_escalation_denied");
           assert.equal((yield* orchestrator.getThreadProjection(raisedId)).runs.length, 0);
+
+          const otherProjectId = ProjectId.make("project:mcp-create-other");
+          const createIn = (...projectIds: ReadonlyArray<ProjectId>) =>
+            service.createThreads(scope, {
+              threads: projectIds.map((id) => ({
+                target: { providerInstanceId: altInstanceId, projectId: id },
+              })),
+              clientRequestId: `create-in-${projectIds.length}`,
+            });
+          const sql = yield* SqlClient.SqlClient;
+          const nowIso = DateTime.formatIso(yield* DateTime.now);
+          yield* sql`INSERT INTO projection_projects (
+              project_id, title, has_custom_title, workspace_root, default_thread_env_mode,
+              auto_pull, scripts_json, tracked_folders_json, created_at, updated_at
+            ) VALUES (
+              ${otherProjectId}, 'Other', 0, ${cwd}, 'local', 0, '[]', '[]', ${nowIso}, ${nowIso}
+            )`;
+          const countThreads = Effect.map(
+            sql<{
+              total: number;
+            }>`SELECT COUNT(*) AS total FROM orchestration_v2_projection_threads`,
+            (rows) => rows[0]?.total,
+          );
+          const threadsBefore = yield* countThreads;
+          const missing = yield* createIn(otherProjectId, ProjectId.make("project:missing")).pipe(
+            Effect.flip,
+          );
+          assert.include(missing.message, "project:missing was not found");
+          assert.equal(yield* countThreads, threadsBefore);
+          const elsewhere = yield* createIn(otherProjectId);
+          const { thread } = yield* orchestrator.getThreadProjection(
+            elsewhere.threads[0]!.threadId,
+          );
+          assert.deepEqual(
+            [thread.projectId, thread.worktreePath, thread.branch],
+            [otherProjectId, null, null],
+          );
 
           if (parentEnabled) {
             const emojiAtLimit = yield* service.createThreads(scope, {

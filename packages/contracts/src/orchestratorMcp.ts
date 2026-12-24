@@ -138,16 +138,10 @@ export const OrchestratorMcpTarget = Schema.Struct({
         "Ids vary by provider; see `orchestrator_capabilities`. Given values override inherited. [] or {} clears.",
     }),
   ),
-  environmentId: Schema.optional(
-    EnvironmentId.annotate({
-      description:
-        "Linked environment to run in. Provider and model default to yours; others come from `orchestrator_capabilities` with this `environmentId`.",
-    }),
-  ),
   projectId: Schema.optional(
     ProjectId.annotate({
       description:
-        "With `environmentId`: its project to run in. Default: the one with this project's repository.",
+        "Project to run in, from `t3_project_list`. Default: yours. Another project starts from its root checkout, not yours.",
     }),
   ),
 });
@@ -162,6 +156,12 @@ const ROUTE_EXCLUSIVE_TARGET_KEYS = [
 
 export const OrchestratorMcpDelegateTarget = Schema.Struct({
   ...OrchestratorMcpTarget.fields,
+  environmentId: Schema.optional(
+    EnvironmentId.annotate({
+      description:
+        "Linked environment to run in. Provider and model default to yours; others come from `orchestrator_capabilities` with this `environmentId`.",
+    }),
+  ),
   projectId: Schema.optional(
     ProjectId.annotate({
       description:

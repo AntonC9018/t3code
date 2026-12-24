@@ -281,6 +281,7 @@ const callSnapshot = (args: Record<string, unknown>) => callTool("preview_snapsh
 const layerRecordingTools = (calls: Array<unknown>) => {
   const RecordingToolkit = Toolkit.make(
     OrchestratorToolkit.tools.delegate_task,
+    OrchestratorToolkit.tools.create_threads,
     OrchestratorToolkit.tools.t3_thread_list,
     OrchestratorToolkit.tools.t3_thread_read,
     OrchestratorToolkit.tools.t3_thread_wait,
@@ -301,6 +302,7 @@ const layerRecordingTools = (calls: Array<unknown>) => {
     RecordingToolkit,
     McpToolAccess.toLayer(RecordingToolkit, {
       delegate_task: record,
+      create_threads: record,
       t3_thread_list: record,
       t3_thread_read: record,
       t3_thread_wait: record,
@@ -605,7 +607,7 @@ it.effect("decodes a JSON-stringified delegate target as the same object", () =>
 it.effect.each([
   { name: "object", encode: (target: unknown) => target },
   { name: "JSON text", encode: (target: unknown) => JSON.stringify(target) },
-])("rejects unknown delegate target keys: $name", ({ encode }) => {
+])("rejects unknown target keys: $name", ({ encode }) => {
   const calls: Array<unknown> = [];
   return Effect.gen(function* () {
     const target = encode({ providerInstanceId: "antigravity", modelName: "claude-opus-5-5" });
@@ -613,6 +615,11 @@ it.effect.each([
     expect(error).toBeInstanceOf(McpSchema.InvalidParams);
     expect(error.message).toContain('Unknown argument "target.modelName"');
     expect(error.message).toContain("target.model,");
+    const elsewhere = encode({ environmentId: "environment-laptop" });
+    const created = yield* Effect.flip(
+      callTool("create_threads", { threads: [{ prompt: "Inspect" }, { target: elsewhere }] }),
+    );
+    expect(created.message).toContain('Unknown argument "target.environmentId"');
     expect(calls).toEqual([]);
   }).pipe(Effect.provide(layerRecordingTools(calls)));
 });

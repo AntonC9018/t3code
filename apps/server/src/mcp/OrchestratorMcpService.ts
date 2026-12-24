@@ -1651,6 +1651,16 @@ const make = Effect.gen(function* () {
       ),
     );
 
+  /** What new work inherits: the parent as it is, or placed at another project's root. */
+  const inheritedInProject = Effect.fn("OrchestratorMcpService.inheritedInProject")(function* (
+    parent: Pick<OrchestrationV2ThreadProjection, "thread">,
+    projectId: ProjectId | undefined,
+  ) {
+    if (projectId === undefined || projectId === parent.thread.projectId) return parent;
+    yield* requireProject(projectId);
+    return { thread: { ...parent.thread, projectId, branch: null, worktreePath: null } };
+  });
+
   const projectDefaultModelSelection = Effect.fn(
     "OrchestratorMcpService.projectDefaultModelSelection",
   )(function* (project: Effect.Success<ReturnType<typeof requireProject>>) {
@@ -2812,7 +2822,7 @@ const make = Effect.gen(function* () {
 
   type Delegation = {
     readonly scope: McpThreadInvocationScope;
-    /** What the child inherits: the parent, or the parent placed at another project's root. */
+    /** What the child inherits, from `inheritedInProject`. */
     readonly parent: Pick<OrchestrationV2ThreadProjection, "thread">;
     readonly parentRun: OrchestrationV2Run & { readonly rootNodeId: NodeId };
     readonly input: OrchestratorMcpDelegateTaskInput;
@@ -3970,12 +3980,7 @@ const make = Effect.gen(function* () {
           "Delegated tasks require an active run owned by this MCP provider session.",
         );
       }
-      const projectId = input.target?.projectId ?? caller.thread.projectId;
-      let parent: Delegation["parent"] = caller;
-      if (projectId !== caller.thread.projectId) {
-        yield* requireProject(projectId);
-        parent = { thread: { ...caller.thread, projectId, branch: null, worktreePath: null } };
-      }
+      const parent = yield* inheritedInProject(caller, input.target?.projectId);
       const providers = yield* loadProviders;
       const key = yield* requestKey(input.clientRequestId);
       const delegation = {
@@ -4256,8 +4261,8 @@ const make = Effect.gen(function* () {
     }),
     createThreads: Effect.fn("OrchestratorMcpService.createThreads")(
       function* (callerScope, input) {
-        const { scope, parent } = yield* loadThreadCaller(callerScope, "create_threads");
-        const parentRun = ThreadManagementService.latestActiveRun(parent);
+        const { scope, parent: caller } = yield* loadThreadCaller(callerScope, "create_threads");
+        const parentRun = ThreadManagementService.latestActiveRun(caller);
         if (
           parentRun === undefined ||
           parentRun.rootNodeId === null ||
@@ -4270,12 +4275,19 @@ const make = Effect.gen(function* () {
         }
         const parentNodeId = parentRun.rootNodeId;
         const providers = yield* loadProviders;
-        const cwd = yield* parentWorkspaceCwd(parent);
         const key = yield* requestKey(input.clientRequestId);
+        // Every project is checked before the first thread is created.
+        const placed = yield* Effect.forEach(input.threads, (request) =>
+          Effect.map(inheritedInProject(caller, request.target?.projectId), (parent) => ({
+            request,
+            parent,
+          })),
+        );
         const created = yield* Effect.forEach(
-          input.threads,
-          (request, index) =>
+          placed,
+          ({ request, parent }, index) =>
             Effect.gen(function* () {
+              const cwd = yield* parentWorkspaceCwd(parent);
               const commandId = stableCommandId({
                 scope,
                 requestKey: key,

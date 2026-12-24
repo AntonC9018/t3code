@@ -34,7 +34,11 @@ import { AuthSessionId, ThreadId, type RunId } from "@t3tools/contracts/baseSche
 import { DeviceToolError } from "@t3tools/contracts/device";
 import { managedCapabilityDenial } from "@t3tools/contracts/managedPolicy";
 import { OrchestrationV2LinkedSender } from "@t3tools/contracts/orchestrationV2";
-import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import {
+  OrchestratorMcpDelegateTarget,
+  OrchestratorMcpFailure,
+  OrchestratorMcpTarget,
+} from "@t3tools/contracts/orchestratorMcp";
 import { PreviewAutomationError } from "@t3tools/contracts/previewAutomation";
 import { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
 
@@ -721,38 +725,63 @@ const unknownArgumentsMessage = (unknown: ReadonlyArray<string>, acceptedText: s
 };
 
 const decodeJsonText = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
+const objectOrJsonText = (value: unknown) =>
+  typeof value === "string" ? Option.getOrUndefined(decodeJsonText(value)) : value;
+
+const strictTargets: Readonly<
+  Record<
+    string,
+    {
+      readonly accepted: ReadonlyArray<string>;
+      readonly read: (input: Readonly<Record<string, unknown>>) => ReadonlyArray<unknown>;
+    }
+  >
+> = {
+  delegate_task: {
+    accepted: Object.keys(OrchestratorMcpDelegateTarget.fields),
+    read: (input) => [input.target],
+  },
+  create_threads: {
+    accepted: Object.keys(OrchestratorMcpTarget.fields),
+    read: (input) => {
+      const threads = objectOrJsonText(input.threads);
+      return Array.isArray(threads)
+        ? threads
+            .map(objectOrJsonText)
+            .map((thread) => (Predicate.isObject(thread) ? thread.target : undefined))
+        : [];
+    },
+  },
+};
 
 /**
- * Rejects top-level arguments the advertised schema does not list, naming them, and the same inside
- * `delegate_task`'s `target`, where a dropped key runs the task on another model. Other nested objects stay
- * lenient: the advertised schema merges tagged unions, so strict decoding would reject keys agents were shown.
+ * Rejects top-level arguments the advertised schema does not list, naming them, and the same inside the
+ * `target` of `delegate_task` and each `create_threads` entry, where a dropped key runs the work on another
+ * model or in another place. Other nested objects stay lenient: the advertised schema merges tagged unions, so strict decoding would reject keys agents were shown.
  */
 const advertisedArgumentsOnly = (tool: Tool.Any) => {
   const { properties } = advertisedJsonSchema(tool);
   const accepted = new Set(Predicate.isObject(properties) ? Object.keys(properties) : []);
   const acceptedText = [...accepted].join(", ") || "none";
-  const targetSchema =
-    tool.name === "delegate_task" && Predicate.isObject(properties) ? properties.target : undefined;
-  const acceptedTarget =
-    Predicate.isObject(targetSchema) && Predicate.isObject(targetSchema.properties)
-      ? new Set(Object.keys(targetSchema.properties).map((key) => `target.${key}`))
-      : undefined;
+  const targets = strictTargets[tool.name];
+  const acceptedTarget = new Set(targets?.accepted);
   return Schema.Record(Schema.String, Schema.Unknown).check(
     Schema.makeFilter((input) => {
       const unknown = Object.keys(input).filter((key) => !accepted.has(key));
       if (unknown.length > 0) return unknownArgumentsMessage(unknown, acceptedText);
-      if (acceptedTarget === undefined) return undefined;
-      const target =
-        typeof input.target === "string"
-          ? Option.getOrUndefined(decodeJsonText(input.target))
-          : input.target;
-      if (!Predicate.isObject(target)) return undefined;
-      const unknownTarget = Object.keys(target)
-        .map((key) => `target.${key}`)
-        .filter((key) => !acceptedTarget.has(key));
-      return unknownTarget.length === 0
+      const unknownTarget = new Set(
+        (targets?.read(input) ?? [])
+          .map(objectOrJsonText)
+          .filter(Predicate.isObject)
+          .flatMap((target) => Object.keys(target))
+          .filter((key) => !acceptedTarget.has(key)),
+      );
+      return unknownTarget.size === 0
         ? undefined
-        : unknownArgumentsMessage(unknownTarget, [...acceptedTarget].join(", "));
+        : unknownArgumentsMessage(
+            [...unknownTarget].map((key) => `target.${key}`),
+            [...acceptedTarget].map((key) => `target.${key}`).join(", "),
+          );
     }),
   );
 };
