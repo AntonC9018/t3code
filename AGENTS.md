@@ -159,7 +159,7 @@ Read the matching doc before changing code in that area; code review enforces th
 - Security matters, but do not over-index on dev-mode or maintainer-only features. Read [SECURITY.md](SECURITY.md) before auditing or triaging reports.
 - If a rule here fights the task in front of you, say so loudly and get a human sign-off before breaking it.
 
-## Fork maintenance (feat/tailscale-handy)
+## Fork maintenance (custom)
 
 Fork-only migrations (`073_ForkStartupCompatibility`, `121_GuardAuthoredMessageIndex`) shift
 upstream's ids. On an upstream sync, renumber new upstream migrations after our highest id
