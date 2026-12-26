@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../test/render";
-import { CommandPalette } from "./CommandPalette";
+import { CommandPalette } from "./CommandPaletteHost";
 import { RecentChatsPicker } from "./RecentChatsPicker";
 
 const pressCtrlE = () => userEvent.keyboard("{Control>}e{/Control}");

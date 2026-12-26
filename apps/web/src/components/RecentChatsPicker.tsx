@@ -313,6 +313,7 @@ function RecentChatsDialog(props: {
           rows={resultRows.rows}
           listRef={listRef}
           highlight={highlight}
+          highlightsFirstRow={false}
           isActionsOnly={false}
           keybindings={props.keybindings}
           onExecuteItem={executeItem}
